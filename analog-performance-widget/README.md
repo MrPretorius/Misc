@@ -22,7 +22,7 @@ One small program runs all three gauges. Once a second it asks Windows for:
 
 - **Processor:** busy and idle time, from [`GetSystemTimes`](https://learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-getsystemtimes).
 - **Memory:** physical memory in use, from [`GlobalMemoryStatusEx`](https://learn.microsoft.com/windows/win32/api/sysinfoapi/nf-sysinfoapi-globalmemorystatusex).
-- **Network:** bytes in and out on the adapter that leads to the internet, from [`GetIfEntry2`](https://learn.microsoft.com/windows/win32/api/netioapi/nf-netioapi-getifentry2).
+- **Network:** bytes in and out on the interface that leads to the internet, or on one you pick from its right-click menu, from [`GetIfEntry2`](https://learn.microsoft.com/windows/win32/api/netioapi/nf-netioapi-getifentry2).
 
 Everything is in `AnalogPerformance.cs` (C# 5, WPF). To try the look with fixed readings, run `AnalogPerformance.exe --demo 37 62 48 3.5`.
 

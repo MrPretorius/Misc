@@ -87,26 +87,95 @@ namespace AnalogPerformance
         }
     }
 
-    // Traffic on the network adapter that Windows uses to reach the internet, in megabits a second.
+    // A network interface that can be chosen for the network gauge.
+    public class InterfaceInfo
+    {
+        const uint Loopback = 24, Tunnel = 131;
+        const int Down = 2, NotPresent = 6, LowerLayerDown = 7;      // the last one: a layer below it is down
+
+        public Guid Id;              // stays the same after a restart, unlike the interface's number
+        public string Name;          // as in Windows' network connections
+        public bool Connected;
+
+        // The interfaces a person would recognise, by name. Windows also lists its own helpers, which are left out.
+        public static List<InterfaceInfo> List()
+        {
+            var found = new List<InterfaceInfo>();
+            IntPtr table;
+            if (Native.GetIfTable2(out table) != 0) return found;
+            try
+            {
+                int count = Marshal.ReadInt32(table), size = Marshal.SizeOf(typeof(Native.MIB_IF_ROW2));
+                for (int i = 0; i < count; i++)
+                {
+                    IntPtr at = IntPtr.Add(table, 8 + i * size);       // the rows start 8 bytes in
+                    var row = (Native.MIB_IF_ROW2)Marshal.PtrToStructure(at, typeof(Native.MIB_IF_ROW2));
+                    string name = Marshal.PtrToStringUni(IntPtr.Add(at, Native.MIB_IF_ROW2.AliasOffset));
+                    bool filter = (row.Flags & Native.MIB_IF_ROW2.FilterInterface) != 0;
+                    // Windows marks its hidden adapters with a star, as in "Local Area Connection* 1".
+                    if (filter || row.Type == Loopback || row.Type == Tunnel || row.OperStatus == NotPresent ||
+                        string.IsNullOrEmpty(name) || name.Contains("*")) continue;
+                    found.Add(new InterfaceInfo { Id = row.InterfaceGuid, Name = name, Connected = IsConnected(row) });
+                }
+            }
+            finally { Native.FreeMibTable(table); }
+            found.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase));
+            return found;
+        }
+
+        // The interface Windows uses to reach the internet, or null when there is none.
+        public static Guid? Automatic()
+        {
+            Native.MIB_IF_ROW2 row;
+            return FindRow(null, out row) == null ? row.InterfaceGuid : (Guid?)null;
+        }
+
+        // Reads the chosen interface, or the automatic one when chosen is null. Returns null, or what went wrong.
+        internal static string FindRow(Guid? chosen, out Native.MIB_IF_ROW2 row)
+        {
+            row = new Native.MIB_IF_ROW2();
+            if (chosen.HasValue)
+            {
+                Guid id = chosen.Value;
+                if (Native.ConvertInterfaceGuidToLuid(ref id, out row.InterfaceLuid) != 0) return "NOT CONNECTED";
+            }
+            // This only looks up the route to a public address. Nothing is sent to it.
+            else if (Native.GetBestInterface(0x01010101, out row.InterfaceIndex) != 0) return "NOT CONNECTED";
+
+            if (Native.GetIfEntry2(ref row) != 0) return chosen.HasValue ? "NOT CONNECTED" : "NO READING";
+            return IsConnected(row) ? null : "NOT CONNECTED";
+        }
+
+        static bool IsConnected(Native.MIB_IF_ROW2 row)
+        {
+            return row.OperStatus != Down && row.OperStatus != NotPresent && row.OperStatus != LowerLayerDown;
+        }
+    }
+
+    // Traffic on one network interface, in megabits a second.
     public class NetworkMeter
     {
         readonly Stopwatch clock = Stopwatch.StartNew();
-        int adapterIndex = -1;
+        ulong lastLuid;
         long lastIn, lastOut;
         double lastSeconds;
         bool primed;
 
+        // The interface to read. Null follows the one Windows uses to reach the internet.
+        public Guid? Chosen;
+
         // Never null. Down and Up are empty when there is nothing to show, and Note says why.
         public Traffic Sample()
         {
-            // This only looks up the route to a public address. Nothing is sent to it.
-            int index;
-            if (Native.GetBestInterface(0x01010101, out index) != 0) return Forget("NOT CONNECTED");
-            if (index != adapterIndex) Forget("");       // changed from cable to Wi-Fi, for example
-            adapterIndex = index;
-
-            var row = new Native.MIB_IF_ROW2 { InterfaceIndex = index };
-            if (Native.GetIfEntry2(ref row) != 0) return Forget("NO READING");
+            Native.MIB_IF_ROW2 row;
+            string trouble = InterfaceInfo.FindRow(Chosen, out row);
+            if (trouble != null)
+            {
+                primed = false;
+                return new Traffic { Note = trouble };
+            }
+            if (row.InterfaceLuid != lastLuid) primed = false;       // changed from cable to Wi-Fi, for example
+            lastLuid = row.InterfaceLuid;
             return Add((long)row.InOctets, (long)row.OutOctets, clock.Elapsed.TotalSeconds) ?? new Traffic { Note = "READING" };
         }
 
@@ -122,13 +191,6 @@ namespace AnalogPerformance
             primed = true;
             return usable ? new Traffic { Down = received * 8 / span / 1e6, Up = sent * 8 / span / 1e6 } : null;
         }
-
-        Traffic Forget(string note)
-        {
-            adapterIndex = -1;
-            primed = false;
-            return new Traffic { Note = note };
-        }
     }
 
     // ------------------------------------------------------------ settings
@@ -140,6 +202,7 @@ namespace AnalogPerformance
         public double Left = double.NaN, Top = double.NaN, Scale = 1.0;
         public bool Shown = true, OnTop;
         public string Style = "classic";
+        public string Interface = "";        // network gauge only: the chosen interface, or empty for automatic
 
         public static double ClampScale(double scale) { return Math.Max(MinScale, Math.Min(MaxScale, scale)); }
     }
@@ -179,6 +242,7 @@ namespace AnalogPerformance
                     else if (key == "shown") s.Shown = value != "0";
                     else if (key == "ontop") s.OnTop = value == "1";
                     else if (key == "style") s.Style = value;
+                    else if (key == "interface") s.Interface = value;
                 }
             }
             catch (IOException) { }                    // first run: no file yet
@@ -198,6 +262,7 @@ namespace AnalogPerformance
                 lines.Add(pair.Key + ".shown=" + (s.Shown ? "1" : "0"));
                 lines.Add(pair.Key + ".ontop=" + (s.OnTop ? "1" : "0"));
                 lines.Add(pair.Key + ".style=" + s.Style);
+                if (s.Interface != "") lines.Add(pair.Key + ".interface=" + s.Interface);
             }
             try
             {
@@ -315,15 +380,15 @@ namespace AnalogPerformance
         protected static void Swing(double angle, params RotateTransform[] turns)
         {
             // New readings arrive every second, so the needle glides instead of bouncing, stays still
-            // for changes too small to see, and is drawn at 30 frames a second to go easy on the
+            // for changes too small to see, and is drawn at 20 frames a second to go easy on the
             // processor it is measuring.
             if (Math.Abs(angle - (double)turns[0].GetValue(TargetProperty)) < 1) return;
             foreach (var turn in turns) turn.SetValue(TargetProperty, angle);
-            var swing = new DoubleAnimation(angle, TimeSpan.FromSeconds(.7))
+            var swing = new DoubleAnimation(angle, TimeSpan.FromSeconds(.5))
             {
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
             };
-            Timeline.SetDesiredFrameRate(swing, 30);
+            Timeline.SetDesiredFrameRate(swing, 20);
             foreach (var turn in turns) turn.BeginAnimation(RotateTransform.AngleProperty, swing);
         }
 
@@ -691,6 +756,7 @@ namespace AnalogPerformance
         public string Key, Name;
         public Func<bool, DialScale> Scale;          // true: a dial with room for more numbers
         public Func<Reading> Measure;
+        public bool HasInterface;                    // measures a network interface that can be chosen
     }
 
     // Takes the readings once a second, hands them to the gauges on show, and remembers the settings.
@@ -716,7 +782,7 @@ namespace AnalogPerformance
             {
                 new GaugeKind { Key = "processor", Name = "Processor", Measure = Processor, Scale = d => DialScale.Percent("PROCESSOR", d ? 10 : 20) },
                 new GaugeKind { Key = "memory", Name = "Memory", Measure = Memory, Scale = d => DialScale.Percent("MEMORY", d ? 10 : 20) },
-                new GaugeKind { Key = "network", Name = "Network", Measure = Network, Scale = DialScale.Network }
+                new GaugeKind { Key = "network", Name = "Network", Measure = Network, Scale = DialScale.Network, HasInterface = true }
             };
         }
 
@@ -725,6 +791,9 @@ namespace AnalogPerformance
             // If every gauge was closed last time, starting the program again brings them all back.
             if (!Array.Exists(Kinds, k => Settings.For(k.Key).Shown))
                 foreach (var kind in Kinds) Settings.For(kind.Key).Shown = true;
+
+            Guid saved;
+            if (Guid.TryParse(Settings.For("network").Interface, out saved)) networkMeter.Chosen = saved;
 
             hookProc = OnForegroundChanged;
             IntPtr hook = Native.SetWinEventHook(Native.EVENT_SYSTEM_FOREGROUND, Native.EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, hookProc, 0, 0, 0);
@@ -759,6 +828,18 @@ namespace AnalogPerformance
             {
                 windows.Remove(window);
                 window.Close();
+            }
+        }
+
+        // Null: automatic.
+        public Guid? ChosenInterface
+        {
+            get { return networkMeter.Chosen; }
+            set
+            {
+                networkMeter.Chosen = value;
+                Settings.For("network").Interface = value.HasValue ? value.Value.ToString("B") : "";
+                Settings.Save();
             }
         }
 
@@ -1025,6 +1106,9 @@ namespace AnalogPerformance
             }
             menu.Items.Add(size);
 
+            var interfaces = new MenuItem { Header = "Interface" };
+            if (Kind.HasInterface) menu.Items.Add(interfaces);
+
             var onTop = Item("Keep above other windows", delegate
             {
                 settings.OnTop = !settings.OnTop;
@@ -1052,6 +1136,7 @@ namespace AnalogPerformance
 
             menu.Opened += delegate
             {
+                if (Kind.HasInterface) ListInterfaces(interfaces);
                 onTop.IsChecked = settings.OnTop;
                 startup.IsChecked = StartsWithWindows();
                 foreach (MenuItem choice in style.Items) choice.IsChecked = (string)choice.Tag == settings.Style;
@@ -1060,6 +1145,32 @@ namespace AnalogPerformance
             };
             return menu;
         }
+
+        // Filled each time the menu opens, because interfaces come and go.
+        void ListInterfaces(MenuItem list)
+        {
+            List<InterfaceInfo> all = InterfaceInfo.List();
+            Guid? chosen = deck.ChosenInterface, automatic = InterfaceInfo.Automatic();
+            InterfaceInfo now = all.Find(i => i.Id == automatic);
+
+            list.Items.Clear();
+            var auto = Item("Automatic" + (now != null ? " (now " + Plain(now.Name) + ")" : ""), delegate { deck.ChosenInterface = null; });
+            auto.IsChecked = !chosen.HasValue;
+            list.Items.Add(auto);
+            list.Items.Add(new Separator());
+            foreach (InterfaceInfo each in all)
+            {
+                Guid id = each.Id;
+                var choice = Item(Plain(each.Name) + (each.Connected ? "" : " (not connected)"), delegate { deck.ChosenInterface = id; });
+                choice.IsChecked = chosen == id;
+                list.Items.Add(choice);
+            }
+            if (chosen.HasValue && !all.Exists(i => i.Id == chosen))
+                list.Items.Add(new MenuItem { Header = "Chosen interface (not present)", IsChecked = true, IsEnabled = false });
+        }
+
+        // A menu would take a single underscore as a keyboard shortcut mark.
+        static string Plain(string name) { return name.Replace("_", "__"); }
 
         static MenuItem Item(string text, Action action)
         {
@@ -1174,13 +1285,24 @@ namespace AnalogPerformance
         [StructLayout(LayoutKind.Explicit, Size = 1352)]
         public struct MIB_IF_ROW2
         {
+            public const int AliasOffset = 28;               // the name, as zero-terminated UTF-16
+            public const byte FilterInterface = 2;           // in Flags: a filter driver, not an interface of its own
+
+            [FieldOffset(0)] public ulong InterfaceLuid;
             [FieldOffset(8)] public int InterfaceIndex;
+            [FieldOffset(12)] public Guid InterfaceGuid;
+            [FieldOffset(1128)] public uint Type;
+            [FieldOffset(1152)] public byte Flags;
+            [FieldOffset(1156)] public int OperStatus;
             [FieldOffset(1208)] public ulong InOctets;       // bytes received
             [FieldOffset(1280)] public ulong OutOctets;      // bytes sent
         }
 
         [DllImport("iphlpapi.dll")] public static extern int GetBestInterface(uint address, out int index);
         [DllImport("iphlpapi.dll")] public static extern int GetIfEntry2(ref MIB_IF_ROW2 row);
+        [DllImport("iphlpapi.dll")] public static extern int GetIfTable2(out IntPtr table);
+        [DllImport("iphlpapi.dll")] public static extern void FreeMibTable(IntPtr table);
+        [DllImport("iphlpapi.dll")] public static extern int ConvertInterfaceGuidToLuid(ref Guid id, out ulong luid);
 
         public delegate void WinEventProc(IntPtr hook, uint evt, IntPtr window, int obj, int child, uint thread, uint time);
 

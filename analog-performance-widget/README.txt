@@ -38,10 +38,13 @@ Network:    download plus upload, in megabits a second, with each one written
             below. Each tenfold step (1, 10, 100, 1000) gets the same room on
             the dial, so light and heavy traffic both move the needle. "1K" is
             1000. Above that the needle stays at the end; the counter goes on.
-            It follows the adapter Windows uses to reach the internet (cable,
-            Wi-Fi or a VPN), and includes local traffic on that adapter. A
-            second adapter is not counted. The widget sends nothing itself.
+            It reads one network interface, local traffic included. Automatic
+            follows the one Windows uses to reach the internet (cable, Wi-Fi
+            or a VPN). To pick another: right-click the gauge, Interface.
+            The widget sends nothing itself.
 Expect small differences from Task Manager, which samples at other moments.
+Tools that count turbo speed ("% Processor Utility") show a higher processor
+figure; this gauge matches Windows' "% Processor Time".
 On a PC with more than 64 logical processors, only one group of them is read.
 
 SOURCES
