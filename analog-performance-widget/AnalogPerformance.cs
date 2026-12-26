@@ -1,4 +1,5 @@
 // Analogue processor, memory and network gauges for the Windows 11 desktop.
+// Each gauge is a widget of its own, with its own place, size and style. One program runs them all.
 // One file, C# 5, WPF. install.cmd builds it with the compiler that ships with Windows.
 //
 // Where the numbers come from: Windows itself, once a second. No administrator
@@ -132,56 +133,76 @@ namespace AnalogPerformance
 
     // ------------------------------------------------------------ settings
 
-    public class Settings
+    // What is remembered about one gauge.
+    public class GaugeSettings
     {
         public const double MinScale = 0.5, MaxScale = 2.5;
         public double Left = double.NaN, Top = double.NaN, Scale = 1.0;
-        public bool OnTop;
+        public bool Shown = true, OnTop;
         public string Style = "classic";
 
-        public static readonly string Folder =
+        public static double ClampScale(double scale) { return Math.Max(MinScale, Math.Min(MaxScale, scale)); }
+    }
+
+    // All gauges share one file, with lines such as "memory.scale=1.25".
+    public class Settings
+    {
+        static readonly string Folder =
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AnalogPerformance");
         static readonly string FilePath = Path.Combine(Folder, "settings.ini");
 
-        public static double ClampScale(double scale) { return Math.Max(MinScale, Math.Min(MaxScale, scale)); }
+        readonly Dictionary<string, GaugeSettings> gauges = new Dictionary<string, GaugeSettings>();
+
+        public GaugeSettings For(string gauge)
+        {
+            GaugeSettings found;
+            if (!gauges.TryGetValue(gauge, out found)) gauges[gauge] = found = new GaugeSettings();
+            return found;
+        }
 
         public static Settings Load()
         {
-            var s = new Settings();
+            var settings = new Settings();
             try
             {
                 foreach (string line in File.ReadAllLines(FilePath))
                 {
-                    int eq = line.IndexOf('=');
-                    if (eq < 1) continue;
-                    string key = line.Substring(0, eq).Trim(), value = line.Substring(eq + 1).Trim();
+                    int dot = line.IndexOf('.'), eq = line.IndexOf('=');
+                    if (dot < 1 || eq < dot) continue;
+                    var s = settings.For(line.Substring(0, dot).Trim());
+                    string key = line.Substring(dot + 1, eq - dot - 1).Trim(), value = line.Substring(eq + 1).Trim();
                     double n;
                     bool number = double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out n);
                     if (key == "left" && number) s.Left = n;
                     else if (key == "top" && number) s.Top = n;
-                    else if (key == "scale" && number) s.Scale = ClampScale(n);
+                    else if (key == "scale" && number) s.Scale = GaugeSettings.ClampScale(n);
+                    else if (key == "shown") s.Shown = value != "0";
                     else if (key == "ontop") s.OnTop = value == "1";
                     else if (key == "style") s.Style = value;
                 }
             }
             catch (IOException) { }                    // first run: no file yet
             catch (UnauthorizedAccessException) { }
-            return s;
+            return settings;
         }
 
         public void Save()
         {
+            var lines = new List<string>();
+            foreach (var pair in gauges)
+            {
+                GaugeSettings s = pair.Value;
+                lines.Add(pair.Key + ".left=" + s.Left.ToString(CultureInfo.InvariantCulture));
+                lines.Add(pair.Key + ".top=" + s.Top.ToString(CultureInfo.InvariantCulture));
+                lines.Add(pair.Key + ".scale=" + s.Scale.ToString(CultureInfo.InvariantCulture));
+                lines.Add(pair.Key + ".shown=" + (s.Shown ? "1" : "0"));
+                lines.Add(pair.Key + ".ontop=" + (s.OnTop ? "1" : "0"));
+                lines.Add(pair.Key + ".style=" + s.Style);
+            }
             try
             {
                 Directory.CreateDirectory(Folder);
-                File.WriteAllLines(FilePath, new[]
-                {
-                    "left=" + Left.ToString(CultureInfo.InvariantCulture),
-                    "top=" + Top.ToString(CultureInfo.InvariantCulture),
-                    "scale=" + Scale.ToString(CultureInfo.InvariantCulture),
-                    "ontop=" + (OnTop ? "1" : "0"),
-                    "style=" + Style
-                });
+                File.WriteAllLines(FilePath, lines);
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
@@ -190,12 +211,12 @@ namespace AnalogPerformance
 
     // -------------------------------------------------------------- gauges
 
-    // What one dial should show. Percent == null parks the needle just below zero,
-    // like an unpowered instrument.
+    // What one gauge should show.
     public class Reading
     {
-        public double? Percent;
-        public string Note = "";
+        public double? Position;     // 0 to 100 around the dial; null parks the needle just below zero, like an unpowered instrument
+        public double? Figure;       // the number on the counter
+        public string Line1 = "", Line2 = "";       // small print
     }
 
     // Network speed in megabits a second.
@@ -229,6 +250,8 @@ namespace AnalogPerformance
         }
 
         public string Label, Unit = "";
+        public int Digits = 3;
+        public bool Tenths;                                  // the white odometer wheel shows tenths instead of a % sign
         public double RedFrom = 100;                         // 100: no red zone
         public readonly List<Mark> Marks = new List<Mark>();
 
@@ -242,7 +265,7 @@ namespace AnalogPerformance
 
         public static DialScale Network(bool detailed)
         {
-            var scale = new DialScale { Label = "NETWORK", Unit = "MBIT/S" };
+            var scale = new DialScale { Label = "NETWORK", Unit = "MBIT/S", Digits = 4, Tenths = true };
             for (int i = 0; i < 10; i += 2) scale.Add(i / 10.0, i == 0, i == 0 ? "0" : null);
             foreach (int step in new[] { 1, 10, 100 })
                 for (int i = 1; i < 10; i++)
@@ -258,10 +281,10 @@ namespace AnalogPerformance
         }
     }
 
-    // A style of widget. To add one, implement this and list it in WidgetWindow.
+    // A style of gauge. To add one, implement this and list it in GaugeWindow.
     public interface IInstrument
     {
-        void Show(Reading processor, Reading memory, Traffic network);
+        void Show(Reading now);
     }
 
     // Parts that every style shares.
@@ -313,31 +336,7 @@ namespace AnalogPerformance
         }
     }
 
-    // ---- style 1: three gauges with an ivory dial, nickel rim and red zone
-
-    public class IvorySet : StackPanel, IInstrument
-    {
-        readonly IvoryGauge processor = new IvoryGauge(DialScale.Percent("PROCESSOR", 20), 3),
-            memory = new IvoryGauge(DialScale.Percent("MEMORY", 20), 3),
-            network = new IvoryGauge(DialScale.Network(false), 4);
-
-        public IvorySet()
-        {
-            Orientation = Orientation.Horizontal;
-            Children.Add(processor);
-            Children.Add(memory);
-            Children.Add(network);
-        }
-
-        public void Show(Reading processorNow, Reading memoryNow, Traffic networkNow)
-        {
-            processor.Show(processorNow.Percent, processorNow.Percent, processorNow.Note);
-            memory.Show(memoryNow.Percent, memoryNow.Percent, memoryNow.Note);
-            double? speed = networkNow.Total;
-            network.Show(speed.HasValue ? Traffic.Position(speed.Value) : (double?)null, speed,
-                speed.HasValue ? "DOWN " + Traffic.Text(networkNow.Down.Value) + "  UP " + Traffic.Text(networkNow.Up.Value) : networkNow.Note);
-        }
-    }
+    // ---- style 1: ivory dial, nickel rim and, for percentages, a red zone
 
     // The fixed parts of the instrument: bezel, dial, scale and lettering.
     public class GaugeFace : FrameworkElement
@@ -431,7 +430,7 @@ namespace AnalogPerformance
         }
     }
 
-    public class IvoryGauge : Gauge
+    public class IvoryGauge : Gauge, IInstrument
     {
         readonly RotateTransform needleTurn = new RotateTransform(GaugeFace.Angle(-3));
         readonly RotateTransform shadowTurn = new RotateTransform(GaugeFace.Angle(-3));
@@ -440,8 +439,9 @@ namespace AnalogPerformance
         readonly TextBlock[] drums;
         readonly TextBlock caption;
 
-        public IvoryGauge(DialScale scale, int digits)
+        public IvoryGauge(DialScale scale)
         {
+            int digits = scale.Digits;
             drums = new TextBlock[digits];
             const double c = GaugeFace.C;
             Width = Height = GaugeFace.Size;
@@ -506,74 +506,49 @@ namespace AnalogPerformance
             Children.Add(glass);
             }
 
-        // Where the needle points (0 to 100, or null to park it), the figure on the drums, and the line below them.
-        public void Show(double? position, double? figure, string note)
+        public void Show(Reading now)
         {
-            Swing(GaugeFace.Angle(position ?? -3), needleTurn, shadowTurn);
-            string digits = Digits(figure, ' ', drums.Length);
+            Swing(GaugeFace.Angle(now.Position ?? -3), needleTurn, shadowTurn);
+            string digits = Digits(now.Figure, ' ', drums.Length);
             for (int i = 0; i < drums.Length; i++) drums[i].Text = digits[i].ToString();
-            caption.Text = note;
+            caption.Text = (now.Line1 + "  " + now.Line2).Trim();
         }
     }
 
-    // ---- style 2: two white classic-car gauges. The first is two in one: its big dial
-    //      and odometer show the processor, its small half-dial shows memory. The second
-    //      shows the network
-
-    public class ClassicPair : StackPanel, IInstrument
-    {
-        readonly ClassicGauge computer = new ClassicGauge();
-        readonly ClassicNetworkGauge network = new ClassicNetworkGauge();
-
-        public ClassicPair()
-        {
-            Orientation = Orientation.Horizontal;
-            LayoutTransform = new ScaleTransform(1.4, 1.4);      // drawn larger, because the lettering is finer
-            Children.Add(computer);
-            Children.Add(network);
-        }
-
-        public void Show(Reading processor, Reading memory, Traffic traffic)
-        {
-            computer.Show(processor, memory);
-            network.Show(traffic);
-        }
-    }
+    // ---- style 2: white classic-car gauge with an odometer
 
     public class ClassicFace : FrameworkElement
     {
-        public const double Size = 240, C = Size / 2, SmallY = C + 61;
+        public const double Size = 240, C = Size / 2;
         static readonly FontFamily Lettering = new FontFamily("Arial");
         static readonly Brush Ink = new SolidColorBrush(Color.FromRgb(0x14, 0x14, 0x16));
 
         readonly DialScale scale;
-        readonly bool smallDial;
 
-        public ClassicFace(DialScale scale, bool smallDial) { this.scale = scale; this.smallDial = smallDial; Width = Height = Size; }
+        public ClassicFace(DialScale scale) { this.scale = scale; Width = Height = Size; }
 
         public static double Angle(double percent) { return -135 + percent * 2.7; }
-        public static double SmallAngle(double percent) { return -90 + percent * 1.8; }
 
-        static Point At(double cy, double angle, double radius)
+        static Point At(double angle, double radius)
         {
             double a = angle * Math.PI / 180;
-            return new Point(C + radius * Math.Sin(a), cy - radius * Math.Cos(a));
+            return new Point(C + radius * Math.Sin(a), C - radius * Math.Cos(a));
         }
 
-        static void Arc(DrawingContext dc, double cy, double from, double to, double radius, double width)
+        static void Arc(DrawingContext dc, double from, double to, double radius, double width)
         {
             var g = new StreamGeometry();
             using (var c = g.Open())
             {
-                c.BeginFigure(At(cy, from, radius), false, false);
-                c.ArcTo(At(cy, to, radius), new Size(radius, radius), 0, to - from > 180, SweepDirection.Clockwise, true, false);
+                c.BeginFigure(At(from, radius), false, false);
+                c.ArcTo(At(to, radius), new Size(radius, radius), 0, to - from > 180, SweepDirection.Clockwise, true, false);
             }
             dc.DrawGeometry(null, new Pen(Ink, width), g);
         }
 
-        static void Line(DrawingContext dc, double cy, double angle, double r1, double r2, double width)
+        static void Line(DrawingContext dc, double angle, double r1, double r2, double width)
         {
-            dc.DrawLine(new Pen(Ink, width), At(cy, angle, r1), At(cy, angle, r2));
+            dc.DrawLine(new Pen(Ink, width), At(angle, r1), At(angle, r2));
         }
 
         // Lettering that leans with the scale when turn is not zero.
@@ -614,59 +589,56 @@ namespace AnalogPerformance
             dc.DrawEllipse(white, null, centre, 96, 96);
 
             // Main scale: two double rings joined like a ladder.
-            foreach (double r in new[] { 77.0, 74, 62, 59 }) Arc(dc, C, -135, 135, r, .9);
+            foreach (double r in new[] { 77.0, 74, 62, 59 }) Arc(dc, -135, 135, r, .9);
             foreach (var mark in scale.Marks)
             {
                 double a = Angle(mark.At);
-                if (mark.Major) Line(dc, C, a, 58.6, 77.4, 1.2);
-                else Line(dc, C, a, 59, 62, 1.6);
-                if (mark.Text != null) Text(dc, mark.Text, 11.5, FontWeights.Normal, At(C, a, 85.5), a);
+                if (mark.Major) Line(dc, a, 58.6, 77.4, 1.2);
+                else Line(dc, a, 59, 62, 1.6);
+                if (mark.Text != null) Text(dc, mark.Text, 11.5, FontWeights.Normal, At(a, 85.5), a);
             }
 
             Text(dc, scale.Label, 11, FontWeights.Normal, new Point(C, C - 28.5), 0);
+            Text(dc, scale.Unit, 7.5, FontWeights.Normal, new Point(C, C - 18.5), 0);
 
             // Stop pin beside the zero mark.
-            dc.DrawEllipse(Ink, null, At(C, -128, 51), 2.4, 2.4);
-            if (!smallDial) return;
-
-            // Small half-dial.
-            foreach (double r in new[] { 35.0, 33, 28, 26.4 }) Arc(dc, SmallY, -90, 90, r, .6);
-            for (int p = 0; p <= 100; p += 5)
-            {
-                double a = SmallAngle(p);
-                if (p % 20 == 0)
-                {
-                    Line(dc, SmallY, a, 26.2, 35.2, .8);
-                    Text(dc, p.ToString(CultureInfo.InvariantCulture), 7.5, FontWeights.Normal, At(SmallY, a, 40), a);
-                }
-                else Line(dc, SmallY, a, 26.4, 28, 1.2);
-            }
-            Text(dc, "MEMORY", 7.5, FontWeights.Normal, new Point(C, SmallY - 12), 0);
+            dc.DrawEllipse(Ink, null, At(-128, 51), 2.4, 2.4);
         }
     }
 
-    // The parts both white gauges have: face, odometer, main needle and small print.
-    public abstract class ClassicBase : Gauge
+    public class ClassicGauge : Gauge, IInstrument
     {
-        protected const double C = ClassicFace.C;
-        // Fine tip, broad flat tail. The tail is short so that it does not hide the small print at low readings.
-        const string MainShape = "M 119.4,46 L 120.6,46 L 124,120 L 125.2,138 L 114.8,138 L 116,120 Z";
-        protected static readonly Brush Black = new SolidColorBrush(Color.FromRgb(0x12, 0x12, 0x14));
+        const double C = ClassicFace.C;
+        // Fine tip, broad flat tail. The tail is short so that it does not hide the lettering at low readings.
+        const string NeedleShape = "M 119.4,46 L 120.6,46 L 124,120 L 125.2,138 L 114.8,138 L 116,120 Z";
 
-        readonly RotateTransform mainTurn = new RotateTransform(ClassicFace.Angle(-3)), mainShadow = new RotateTransform(ClassicFace.Angle(-3));
+        readonly RotateTransform needleTurn = new RotateTransform(ClassicFace.Angle(-3)), shadowTurn = new RotateTransform(ClassicFace.Angle(-3));
+        readonly bool tenths;
+        readonly TextBlock[] wheels;                 // black wheels, then a white one
+        readonly TextBlock line1, line2;
 
-        protected ClassicBase(DialScale scale, bool smallDial)
+        public ClassicGauge(DialScale scale)
         {
+            tenths = scale.Tenths;
             Width = Height = ClassicFace.Size;
-            Children.Add(new ClassicFace(scale, smallDial)
+            Children.Add(new ClassicFace(scale)
             {
                 Effect = new DropShadowEffect { BlurRadius = 9, ShadowDepth = 3, Opacity = .5, Direction = 290 },
                 CacheMode = new BitmapCache(3.5)
             });
+            wheels = AddOdometer(scale.Digits, scale.Digits > 3 ? 10 : 11, tenths ? 10 : 14);
+            line1 = AddText(C + 34);
+            line2 = AddText(C + 46);
+            Children.Add(Needle(NeedleShape, shadowTurn, C, C, new SolidColorBrush(Color.FromArgb(0x38, 0, 0, 0)), 2, 3));
+            Children.Add(Needle(NeedleShape, needleTurn, C, C, new SolidColorBrush(Color.FromRgb(0x12, 0x12, 0x14)), 0, 0));
+            Place(new System.Windows.Shapes.Ellipse
+            {
+                Width = 15, Height = 15,
+                Fill = new RadialGradientBrush(Color.FromRgb(0x6C, 0x6E, 0x72), Color.FromRgb(0x0E, 0x0E, 0x10)) { GradientOrigin = new Point(.35, .3) }
+            }, C - 7.5, C - 7.5);
         }
 
-        // Black wheels, then a white one. Returns the text on each, the white one last.
-        protected TextBlock[] AddOdometer(int blackWheels, double wheelWidth, double whiteWidth)
+        TextBlock[] AddOdometer(int blackWheels, double wheelWidth, double whiteWidth)
         {
             var wheels = new TextBlock[blackWheels + 1];
             var row = new StackPanel { Orientation = Orientation.Horizontal };
@@ -689,124 +661,222 @@ namespace AnalogPerformance
             return wheels;
         }
 
-        protected void AddMainNeedle()
-        {
-            Children.Add(Needle(MainShape, mainShadow, C, C, new SolidColorBrush(Color.FromArgb(0x38, 0, 0, 0)), 2, 3));
-            Children.Add(Needle(MainShape, mainTurn, C, C, Black, 0, 0));
-            Place(Hub(15), C - 7.5, C - 7.5);
-        }
-
-        protected void Point(double? position) { Swing(ClassicFace.Angle(position ?? -3), mainTurn, mainShadow); }
-
-        protected TextBlock AddText(double size, FontWeight weight, double top)
+        TextBlock AddText(double top)
         {
             var text = new TextBlock
             {
-                HorizontalAlignment = HorizontalAlignment.Center, FontFamily = new FontFamily("Arial"), FontSize = size, FontWeight = weight,
+                HorizontalAlignment = HorizontalAlignment.Center, FontFamily = new FontFamily("Arial"), FontSize = 9, FontWeight = FontWeights.Bold,
                 Foreground = new SolidColorBrush(Color.FromRgb(0x14, 0x14, 0x16))
             };
             Place(new Border { Width = 100, Child = text }, C - 50, top);
             return text;
         }
 
-        protected static UIElement Hub(double size)
+        public void Show(Reading now)
         {
-            return new System.Windows.Shapes.Ellipse
+            Swing(ClassicFace.Angle(now.Position ?? -3), needleTurn, shadowTurn);
+            int black = wheels.Length - 1;
+            string digits = tenths ? Digits(now.Figure * 10, '0', black + 1) : Digits(now.Figure, '0', black) + "%";
+            for (int i = 0; i <= black; i++) wheels[i].Text = digits[i].ToString();
+            line1.Text = now.Line1;
+            line2.Text = now.Line2;
+        }
+    }
+
+    // --------------------------------------------------------------- deck
+
+    // One kind of gauge: its name in the settings, its name in the menu, and its dial.
+    public class GaugeKind
+    {
+        public string Key, Name;
+        public Func<bool, DialScale> Scale;          // true: a dial with room for more numbers
+        public Func<Reading> Measure;
+    }
+
+    // Takes the readings once a second, hands them to the gauges on show, and remembers the settings.
+    public class Deck
+    {
+        const string UsageTitle = "Claude usage gauges";
+
+        public readonly Settings Settings = Settings.Load();
+        public readonly GaugeKind[] Kinds;
+        public bool DesktopShown { get; private set; }
+
+        readonly List<GaugeWindow> windows = new List<GaugeWindow>();
+        readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        readonly ProcessorMeter processorMeter = new ProcessorMeter();
+        readonly NetworkMeter networkMeter = new NetworkMeter();
+        readonly double[] demo;          // fixed processor %, memory %, download and upload; null for the real readings
+        Native.WinEventProc hookProc;    // kept in a field so it is not garbage collected
+
+        public Deck(double[] demo)
+        {
+            this.demo = demo;
+            Kinds = new[]
             {
-                Width = size, Height = size,
-                Fill = new RadialGradientBrush(Color.FromRgb(0x6C, 0x6E, 0x72), Color.FromRgb(0x0E, 0x0E, 0x10)) { GradientOrigin = new Point(.35, .3) }
+                new GaugeKind { Key = "processor", Name = "Processor", Measure = Processor, Scale = d => DialScale.Percent("PROCESSOR", d ? 10 : 20) },
+                new GaugeKind { Key = "memory", Name = "Memory", Measure = Memory, Scale = d => DialScale.Percent("MEMORY", d ? 10 : 20) },
+                new GaugeKind { Key = "network", Name = "Network", Measure = Network, Scale = DialScale.Network }
             };
         }
-    }
 
-    public class ClassicGauge : ClassicBase
-    {
-        const double Y = ClassicFace.SmallY;
-        const string SmallShape = "M 119.6,149 L 120.4,149 L 121.8,181 L 122.2,189 L 117.8,189 L 118.2,181 Z";
-
-        readonly RotateTransform smallTurn = new RotateTransform(ClassicFace.SmallAngle(-3));
-        readonly TextBlock[] wheels;
-        readonly TextBlock processorNote, memoryPercent, memoryNote;
-
-        public ClassicGauge() : base(DialScale.Percent("PROCESSOR", 10), true)
+        public void Start()
         {
-            wheels = AddOdometer(3, 11, 14);
-            wheels[3].Text = "%";
-            processorNote = AddText(7.5, FontWeights.Normal, C - 23);
-            memoryPercent = AddText(9, FontWeights.Bold, Y + 8);
-            memoryNote = AddText(7.5, FontWeights.Normal, Y + 18);
+            // If every gauge was closed last time, starting the program again brings them all back.
+            if (!Array.Exists(Kinds, k => Settings.For(k.Key).Shown))
+                foreach (var kind in Kinds) Settings.For(kind.Key).Shown = true;
 
-            Children.Add(Needle(SmallShape, smallTurn, C, Y, Black, 0, 0));
-            Place(Hub(9), C - 4.5, Y - 4.5);
-            AddMainNeedle();
+            hookProc = OnForegroundChanged;
+            IntPtr hook = Native.SetWinEventHook(Native.EVENT_SYSTEM_FOREGROUND, Native.EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, hookProc, 0, 0, 0);
+            Application.Current.Exit += delegate
+            {
+                if (hook != IntPtr.Zero) Native.UnhookWinEvent(hook);
+                Settings.Save();
+            };
+
+            foreach (var kind in Kinds)
+                if (Settings.For(kind.Key).Shown) Open(kind);
+            timer.Tick += delegate { foreach (var window in windows) window.Show(window.Kind.Measure()); };
+            timer.Start();
         }
 
-        public void Show(Reading processor, Reading memory)
+        void Open(GaugeKind kind)
         {
-            Point(processor.Percent);
-            Swing(ClassicFace.SmallAngle(memory.Percent ?? -3), smallTurn);
-            string digits = Digits(processor.Percent, '0', 3);
-            for (int i = 0; i < 3; i++) wheels[i].Text = digits[i].ToString();
-            processorNote.Text = processor.Note;
-            memoryPercent.Text = memory.Percent.HasValue ? Digits(memory.Percent, ' ', 3).Trim() + "%" : "";
-            memoryNote.Text = memory.Note;
-        }
-    }
-
-    public class ClassicNetworkGauge : ClassicBase
-    {
-        readonly TextBlock[] wheels;
-        readonly TextBlock down, up;
-
-        public ClassicNetworkGauge() : base(DialScale.Network(true), false)
-        {
-            wheels = AddOdometer(4, 10, 10);         // the white wheel shows tenths, as on a real odometer
-            AddText(7.5, FontWeights.Normal, C - 23).Text = "MBIT/S";
-            down = AddText(9, FontWeights.Bold, C + 34);
-            up = AddText(9, FontWeights.Bold, C + 46);
-            AddMainNeedle();
+            var window = new GaugeWindow(this, kind);
+            windows.Add(window);
+            window.Show();
+            window.Show(kind.Measure());
         }
 
-        public void Show(Traffic now)
+        // Shows or closes one gauge. Closing the last one ends the program.
+        public void SetShown(GaugeKind kind, bool shown)
         {
+            Settings.For(kind.Key).Shown = shown;
+            Settings.Save();
+            GaugeWindow window = windows.Find(w => w.Kind == kind);
+            if (shown && window == null) Open(kind);
+            else if (!shown && window != null)
+            {
+                windows.Remove(window);
+                window.Close();
+            }
+        }
+
+        // ---- readings
+
+        Reading Processor()
+        {
+            double? busy = demo != null ? demo[0] : processorMeter.Sample();
+            if (!busy.HasValue) return new Reading { Line1 = "READING" };
+            double average = demo != null ? demo[0] : processorMeter.Average;
+            return new Reading
+            {
+                Position = busy, Figure = busy,
+                Line1 = "1 MIN AVG " + Math.Round(average, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture) + "%"
+            };
+        }
+
+        Reading Memory()
+        {
+            MemoryState state = demo != null ? new MemoryState { TotalGB = 32, UsedGB = .32 * demo[1] } : MemoryState.Sample();
+            if (state == null) return new Reading { Line1 = "NO READING" };
+            return new Reading
+            {
+                Position = state.Percent, Figure = state.Percent,
+                Line1 = state.UsedGB.ToString("0.0", CultureInfo.InvariantCulture) + " OF " + state.TotalGB.ToString("0.0", CultureInfo.InvariantCulture) + " GB"
+            };
+        }
+
+        Reading Network()
+        {
+            Traffic now = demo != null ? new Traffic { Down = demo[2], Up = demo[3] } : networkMeter.Sample();
             double? speed = now.Total;
-            Point(speed.HasValue ? Traffic.Position(speed.Value) : (double?)null);
-            string digits = Digits(speed * 10, '0', 5);
-            for (int i = 0; i < 5; i++) wheels[i].Text = digits[i].ToString();
-            down.Text = speed.HasValue ? "DOWN " + Traffic.Text(now.Down.Value) : now.Note;
-            up.Text = speed.HasValue ? "UP " + Traffic.Text(now.Up.Value) : "";
+            if (!speed.HasValue) return new Reading { Line1 = now.Note };
+            return new Reading
+            {
+                Position = Traffic.Position(speed.Value), Figure = speed,
+                Line1 = "DOWN " + Traffic.Text(now.Down.Value), Line2 = "UP " + Traffic.Text(now.Up.Value)
+            };
+        }
+
+        // ---- the desktop around the gauges
+
+        // A free place for a gauge that has none yet: down the right-hand side, where the Windows 7
+        // gadgets lived, then in the next column. The Claude usage gauges are left clear too.
+        public Point FreePlace(GaugeWindow forWindow)
+        {
+            var taken = new List<Rect>();
+            foreach (var window in windows)
+                if (window != forWindow) taken.Add(new Rect(window.Left, window.Top, window.ActualWidth, window.ActualHeight));
+            IntPtr usage = Native.FindWindow(null, UsageTitle);
+            Native.RECT r;
+            if (usage != IntPtr.Zero && Native.GetWindowRect(usage, out r))
+            {
+                Matrix toUnits = PresentationSource.FromVisual(forWindow).CompositionTarget.TransformFromDevice;
+                taken.Add(new Rect(toUnits.Transform(new Point(r.left, r.top)), toUnits.Transform(new Point(r.right, r.bottom))));
+            }
+
+            Rect area = SystemParameters.WorkArea;
+            double width = forWindow.ActualWidth, height = forWindow.ActualHeight;
+            var first = new Point(area.Right - width - 16, area.Top + 16);
+            for (double x = first.X; x >= area.Left; x -= width + 8)
+            {
+                double y = first.Y;
+                while (y + height <= area.Bottom)
+                {
+                    // One unit smaller, so that gauges that only touch do not count as overlapping.
+                    var spot = new Rect(x + .5, y + .5, width - 1, height - 1);
+                    int hit = taken.FindIndex(t => t.IntersectsWith(spot));
+                    if (hit < 0) return new Point(x, y);
+                    y = taken[hit].Bottom;
+                }
+            }
+            return first;
+        }
+
+        // "Show desktop" (Win+D) lifts the desktop over ordinary windows. Rise above it until another app is used.
+        void OnForegroundChanged(IntPtr hookHandle, uint evt, IntPtr window, int obj, int child, uint thread, uint time)
+        {
+            if (window == IntPtr.Zero) return;
+            var name = new StringBuilder(64);
+            Native.GetClassName(window, name, name.Capacity);
+            string cls = name.ToString();
+            // Clicking a gauge, one of these or a Claude usage gauge, does not count as using another app.
+            if (cls.StartsWith("HwndWrapper[AnalogPerformance", StringComparison.Ordinal) ||
+                cls.StartsWith("HwndWrapper[AnalogUsage", StringComparison.Ordinal)) return;
+            bool shown = cls == "WorkerW" || cls == "Progman";
+            if (shown == DesktopShown) return;
+            DesktopShown = shown;
+            foreach (var gauge in windows) gauge.ApplyLayer();
         }
     }
 
     // -------------------------------------------------------------- window
 
-    public class WidgetWindow : Window
+    // One gauge on the desktop.
+    public class GaugeWindow : Window
     {
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-
-        readonly Settings settings = Settings.Load();
         // Saved name, menu name.
         static readonly string[,] Styles = { { "ivory", "Ivory instrument" }, { "classic", "White classic" } };
-        readonly Border dials = new Border { HorizontalAlignment = HorizontalAlignment.Center };
-        readonly Grid stage = new Grid { HorizontalAlignment = HorizontalAlignment.Center };
+
+        public readonly GaugeKind Kind;
+        readonly Deck deck;
+        readonly GaugeSettings settings;
+        readonly Border dial = new Border();
+        readonly Grid stage = new Grid();
         readonly FrameworkElement grip = BuildGrip();
-        IInstrument instrument;
         readonly ScaleTransform zoom = new ScaleTransform(1, 1);
-        readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        readonly ProcessorMeter processorMeter = new ProcessorMeter();
-        readonly NetworkMeter networkMeter = new NetworkMeter();
-        readonly double[] demo;          // fixed processor %, memory %, download and upload; null for the real readings
+        IInstrument instrument;
+        Reading latest = new Reading { Line1 = "READING" };
+        IntPtr handle;
 
-        Reading processor = new Reading { Note = "READING" }, memory = new Reading { Note = "READING" };
-        Traffic network = new Traffic { Note = "READING" };
-        IntPtr handle, hook;
-        Native.WinEventProc hookProc;    // kept in a field so it is not garbage collected
-        bool desktopShown;
-
-        public WidgetWindow(double[] demo)
+        public GaugeWindow(Deck deck, GaugeKind kind)
         {
-            this.demo = demo;
-            Title = "PC performance gauges";
+            this.deck = deck;
+            Kind = kind;
+            settings = deck.Settings.For(kind.Key);
+            Title = kind.Name + " gauge";
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
             Background = Brushes.Transparent;
@@ -816,10 +886,10 @@ namespace AnalogPerformance
             SizeToContent = SizeToContent.WidthAndHeight;
             UseLayoutRounding = true;
 
-            stage.Children.Add(dials);
+            stage.Children.Add(dial);
             stage.Children.Add(grip);
             WireResizing();
-            BuildDials();
+            BuildDial();
             // The strip below leaves room for the shadow.
             Content = new Border { Child = stage, Padding = new Thickness(0, 0, 0, 8), LayoutTransform = zoom };
             SetScale(settings.Scale);
@@ -832,32 +902,26 @@ namespace AnalogPerformance
                 SavePosition();
             };
             SourceInitialized += OnSourceReady;
-            Loaded += delegate
-            {
-                PlaceOnScreen();
-                timer.Tick += delegate { Measure(); };
-                timer.Start();
-                Measure();
-            };
-            Closed += delegate
-            {
-                if (hook != IntPtr.Zero) Native.UnhookWinEvent(hook);
-                settings.Save();
-            };
+            Loaded += delegate { PlaceOnScreen(); };
         }
 
-        void BuildDials()
+        public void Show(Reading now)
         {
-            if (settings.Style == "classic") instrument = new ClassicPair();
-            else instrument = new IvorySet();
-            var dial = (FrameworkElement)instrument;
-            dials.Child = dial;
+            latest = now;
+            instrument.Show(now);
+        }
 
-            // The grip sits on the rim at the lower right of the (rightmost) round gauge.
-            dials.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            double inset = dials.DesiredSize.Height * 0.1464 - grip.Width / 2;
+        void BuildDial()
+        {
+            if (settings.Style == "ivory") instrument = new IvoryGauge(Kind.Scale(false));
+            else instrument = new ClassicGauge(Kind.Scale(true));
+            var face = (FrameworkElement)instrument;
+            dial.Child = face;
+
+            // The grip sits on the rim at the lower right.
+            double inset = face.Height * 0.1464 - grip.Width / 2;
             grip.Margin = new Thickness(0, 0, inset, inset);
-            instrument.Show(processor, memory, network);
+            instrument.Show(latest);
         }
 
         // ---- resizing
@@ -880,7 +944,7 @@ namespace AnalogPerformance
 
         void SetScale(double scale)
         {
-            settings.Scale = zoom.ScaleX = zoom.ScaleY = Settings.ClampScale(scale);
+            settings.Scale = zoom.ScaleX = zoom.ScaleY = GaugeSettings.ClampScale(scale);
         }
 
         // Drag the grip, or hold Ctrl and turn the wheel. The top left corner stays where it is.
@@ -907,7 +971,7 @@ namespace AnalogPerformance
             grip.MouseLeftButtonUp += delegate { grip.ReleaseMouseCapture(); };
             grip.LostMouseCapture += delegate
             {
-                settings.Save();
+                deck.Settings.Save();
                 if (!stage.IsMouseOver) grip.Opacity = 0;
             };
             stage.MouseWheel += delegate(object sender, MouseWheelEventArgs e)
@@ -915,7 +979,7 @@ namespace AnalogPerformance
                 // Asked from Windows directly, because the widget usually does not have the keyboard focus.
                 if (Native.GetAsyncKeyState(Native.VK_CONTROL) >= 0) return;
                 SetScale(settings.Scale * (e.Delta > 0 ? 1.05 : 1 / 1.05));
-                settings.Save();
+                deck.Settings.Save();
             };
         }
 
@@ -926,37 +990,11 @@ namespace AnalogPerformance
             return (at.X - corner.X) + (at.Y - corner.Y);
         }
 
-        // ---- readings
-
-        void Measure()
-        {
-            double? busy = demo != null ? demo[0] : processorMeter.Sample();
-            if (busy.HasValue)
-                processor = new Reading { Percent = busy, Note = "1 MIN AVG " + Whole(demo != null ? demo[0] : processorMeter.Average) + "%" };
-            else if (processor.Percent.HasValue)
-                processor = new Reading { Note = "NO READING" };
-
-            MemoryState state = demo != null ? new MemoryState { TotalGB = 32, UsedGB = .32 * demo[1] } : MemoryState.Sample();
-            memory = state == null
-                ? new Reading { Note = "NO READING" }
-                : new Reading { Percent = state.Percent, Note = OneDecimal(state.UsedGB) + " OF " + OneDecimal(state.TotalGB) + " GB" };
-
-            network = demo != null ? new Traffic { Down = demo[2], Up = demo[3] } : networkMeter.Sample();
-
-            instrument.Show(processor, memory, network);
-        }
-
-        static string Whole(double value) { return Math.Round(value, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture); }
-
-        static string OneDecimal(double value) { return value.ToString("0.0", CultureInfo.InvariantCulture); }
-
         // ---- menu
 
         ContextMenu BuildMenu()
         {
             var menu = new ContextMenu();
-            menu.Items.Add(Item("Open Task Manager", OpenTaskManager));
-            menu.Items.Add(new Separator());
 
             var style = new MenuItem { Header = "Style" };
             for (int i = 0; i < Styles.GetLength(0); i++)
@@ -965,8 +1003,8 @@ namespace AnalogPerformance
                 var choice = Item(Styles[i, 1], delegate
                 {
                     settings.Style = name;
-                    settings.Save();
-                    BuildDials();
+                    deck.Settings.Save();
+                    BuildDial();
                 });
                 choice.Tag = name;
                 style.Items.Add(choice);
@@ -980,7 +1018,7 @@ namespace AnalogPerformance
                 var choice = Item(scale.ToString("P0", CultureInfo.InvariantCulture), delegate
                 {
                     SetScale(scale);
-                    settings.Save();
+                    deck.Settings.Save();
                 });
                 choice.Tag = scale;
                 size.Items.Add(choice);
@@ -990,14 +1028,27 @@ namespace AnalogPerformance
             var onTop = Item("Keep above other windows", delegate
             {
                 settings.OnTop = !settings.OnTop;
-                settings.Save();
+                deck.Settings.Save();
                 ApplyLayer();
             });
             menu.Items.Add(onTop);
+            menu.Items.Add(Item("Close this gauge", delegate { deck.SetShown(Kind, false); }));
+            menu.Items.Add(new Separator());
+
+            var gauges = new MenuItem { Header = "Gauges" };
+            foreach (GaugeKind each in deck.Kinds)
+            {
+                GaugeKind kind = each;
+                var choice = Item(kind.Name, delegate { deck.SetShown(kind, !deck.Settings.For(kind.Key).Shown); });
+                choice.Tag = kind;
+                gauges.Items.Add(choice);
+            }
+            menu.Items.Add(gauges);
+            menu.Items.Add(Item("Open Task Manager", OpenTaskManager));
             var startup = Item("Start with Windows", delegate { SetStartup(!StartsWithWindows()); });
             menu.Items.Add(startup);
             menu.Items.Add(new Separator());
-            menu.Items.Add(Item("Exit", delegate { Close(); }));
+            menu.Items.Add(Item("Exit all gauges", delegate { Application.Current.Shutdown(); }));
 
             menu.Opened += delegate
             {
@@ -1005,6 +1056,7 @@ namespace AnalogPerformance
                 startup.IsChecked = StartsWithWindows();
                 foreach (MenuItem choice in style.Items) choice.IsChecked = (string)choice.Tag == settings.Style;
                 foreach (MenuItem choice in size.Items) choice.IsChecked = Math.Abs((double)choice.Tag - settings.Scale) < .001;
+                foreach (MenuItem choice in gauges.Items) choice.IsChecked = deck.Settings.For(((GaugeKind)choice.Tag).Key).Shown;
             };
             return menu;
         }
@@ -1042,39 +1094,19 @@ namespace AnalogPerformance
 
         void PlaceOnScreen()
         {
-            double left = settings.Left, top = settings.Top;
-            if (double.IsNaN(left) || double.IsNaN(top))
-            {
-                // Top right, where the Windows 7 gadgets lived.
-                left = SystemParameters.WorkArea.Right - ActualWidth - 16;
-                top = SystemParameters.WorkArea.Top + 16;
-                StepAside(ref left, ref top);
-            }
+            bool placed = !double.IsNaN(settings.Left) && !double.IsNaN(settings.Top);
+            Point at = placed ? new Point(settings.Left, settings.Top) : deck.FreePlace(this);
             double minX = SystemParameters.VirtualScreenLeft, minY = SystemParameters.VirtualScreenTop;
-            Left = Math.Max(minX, Math.Min(left, minX + SystemParameters.VirtualScreenWidth - ActualWidth));
-            Top = Math.Max(minY, Math.Min(top, minY + SystemParameters.VirtualScreenHeight - ActualHeight));
-            // Kept from the first run on, so that the start-up order of the two widgets does not matter.
-            if (double.IsNaN(settings.Left) || double.IsNaN(settings.Top)) SavePosition();
-        }
-
-        // On first use, do not land on top of the Claude usage gauges: go below them, or beside them if there is no room.
-        void StepAside(ref double left, ref double top)
-        {
-            IntPtr other = Native.FindWindow(null, "Claude usage gauges");
-            Native.RECT r;
-            if (other == IntPtr.Zero || !Native.GetWindowRect(other, out r)) return;
-            Matrix toUnits = PresentationSource.FromVisual(this).CompositionTarget.TransformFromDevice;
-            var taken = new Rect(toUnits.Transform(new Point(r.left, r.top)), toUnits.Transform(new Point(r.right, r.bottom)));
-            if (!taken.IntersectsWith(new Rect(left, top, ActualWidth, ActualHeight))) return;
-            if (taken.Bottom + ActualHeight <= SystemParameters.WorkArea.Bottom) top = taken.Bottom;
-            else left = taken.Left - ActualWidth - 8;
+            Left = Math.Max(minX, Math.Min(at.X, minX + SystemParameters.VirtualScreenWidth - ActualWidth));
+            Top = Math.Max(minY, Math.Min(at.Y, minY + SystemParameters.VirtualScreenHeight - ActualHeight));
+            if (!placed) SavePosition();
         }
 
         void SavePosition()
         {
             settings.Left = Left;
             settings.Top = Top;
-            settings.Save();
+            deck.Settings.Save();
         }
 
         void OnSourceReady(object sender, EventArgs e)
@@ -1083,14 +1115,12 @@ namespace AnalogPerformance
             // A tool window stays out of Alt+Tab.
             Native.SetWindowLong(handle, Native.GWL_EXSTYLE, Native.GetWindowLong(handle, Native.GWL_EXSTYLE) | Native.WS_EX_TOOLWINDOW);
             HwndSource.FromHwnd(handle).AddHook(OnMessage);
-            hookProc = OnForegroundChanged;
-            hook = Native.SetWinEventHook(Native.EVENT_SYSTEM_FOREGROUND, Native.EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, hookProc, 0, 0, 0);
             ApplyLayer();
         }
 
-        bool Raised { get { return settings.OnTop || desktopShown; } }
+        bool Raised { get { return settings.OnTop || deck.DesktopShown; } }
 
-        void ApplyLayer()
+        public void ApplyLayer()
         {
             const uint flags = Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE;
             if (Raised) Native.SetWindowPos(handle, Native.HWND_TOPMOST, 0, 0, 0, 0, flags);
@@ -1099,19 +1129,6 @@ namespace AnalogPerformance
                 Native.SetWindowPos(handle, Native.HWND_NOTOPMOST, 0, 0, 0, 0, flags);
                 Native.SetWindowPos(handle, Native.HWND_BOTTOM, 0, 0, 0, 0, flags);
             }
-        }
-
-        // "Show desktop" (Win+D) lifts the desktop over ordinary windows. Rise above it until another app is used.
-        void OnForegroundChanged(IntPtr hookHandle, uint evt, IntPtr window, int obj, int child, uint thread, uint time)
-        {
-            if (window == handle || window == IntPtr.Zero) return;
-            var name = new StringBuilder(64);
-            Native.GetClassName(window, name, name.Capacity);
-            string cls = name.ToString();
-            bool shown = cls == "WorkerW" || cls == "Progman";
-            if (shown == desktopShown) return;
-            desktopShown = shown;
-            ApplyLayer();
         }
 
         // Keeps the widget at desktop level when it is clicked.
@@ -1202,7 +1219,9 @@ namespace AnalogPerformance
             using (new Mutex(true, "AnalogPerformance.SingleInstance", out first))
             {
                 if (!first) return;
-                new Application().Run(new WidgetWindow(demo));
+                var app = new Application();
+                app.Startup += delegate { new Deck(demo).Start(); };
+                app.Run();
             }
         }
     }

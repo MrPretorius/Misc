@@ -20,7 +20,7 @@ echo Building the gauges...
 if errorlevel 1 goto fail
 
 start "" "%DEST%\AnalogPerformance.exe"
-echo Done. The gauges are near the top right of your desktop. Right-click them for options.
+echo Done. The gauges are at the right of your desktop. Right-click them for options.
 pause
 exit /b 0
 

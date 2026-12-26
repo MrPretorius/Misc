@@ -1,14 +1,14 @@
 # Analogue PC performance gauges
 
-A Windows 11 desktop widget that shows processor, memory and network use on old-style analogue dials. It shares the look, resizing and right-click menu of the [Claude usage gauges](../analog-usage-widget) and can run beside them.
+Three Windows 11 desktop widgets that show processor, memory and network use on old-style analogue dials. Each has its own place, size and style. They match the [Claude usage gauges](../analog-usage-widget) and can run beside them.
 
 White classic:
 
-![Two white gauges: processor with a small memory dial, and network](docs/preview-classic.png)
+![White processor, memory and network gauges](docs/preview-classic.png)
 
 Ivory instrument:
 
-![Three ivory gauges: processor, memory and network](docs/preview-ivory.png)
+![Ivory processor, memory and network gauges](docs/preview-ivory.png)
 
 ## Install
 
@@ -18,7 +18,7 @@ Download this repository (Code, then Download ZIP), extract it and double-click 
 
 ## How it works
 
-Once a second the widget asks Windows for:
+One small program runs all three gauges. Once a second it asks Windows for:
 
 - **Processor:** busy and idle time, from [`GetSystemTimes`](https://learn.microsoft.com/windows/win32/api/processthreadsapi/nf-processthreadsapi-getsystemtimes).
 - **Memory:** physical memory in use, from [`GlobalMemoryStatusEx`](https://learn.microsoft.com/windows/win32/api/sysinfoapi/nf-sysinfoapi-globalmemorystatusex).

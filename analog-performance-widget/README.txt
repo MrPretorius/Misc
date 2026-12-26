@@ -1,7 +1,8 @@
 PC PERFORMANCE GAUGES (Windows 11)
 
-PROCESSOR, MEMORY and NETWORK use on analogue dials, in the spirit of the
-Windows 7 CPU Meter gadget. It matches the Claude usage gauges and can run beside them.
+Three desktop gauges in the spirit of the Windows 7 CPU Meter gadget:
+PROCESSOR, MEMORY and NETWORK. Each is a widget of its own, with its own place,
+size and style. They match the Claude usage gauges and can run beside them.
 
 SETUP
 Extract this folder from the zip, then double-click install.cmd.
@@ -12,20 +13,22 @@ Properties, Unblock, then extract it again.
 If Smart App Control is on, Windows may block a program you built yourself.
 
 USE
-To resize, point at the gauge and drag the round grip that appears on its
+Drag a gauge to move it.
+To resize it, point at it and drag the round grip that appears on its
 lower-right rim, or hold Ctrl and turn the mouse wheel.
-Drag to move. Right-click for Task Manager, style, size, keep above other
-windows, start with Windows, and exit. Readings refresh every second.
+Right-click a gauge for its style, size, keep above other windows, and close.
+The same menu has, for all of them: Gauges (tick the ones you want to see),
+Task Manager, start with Windows, and exit. Readings refresh every second.
+If you close all three, start the program again to bring them back.
+It is one program, so Task Manager lists AnalogPerformance once.
 To see the dials with fixed readings, exit the widget and run:
     "%LOCALAPPDATA%\AnalogPerformance\AnalogPerformance.exe" --demo 37 62 48 3.5
 (processor %, memory %, download and upload in Mbit/s)
 
 STYLES (right-click, Style)
-White classic:     two white classic-car gauges. The first shows the processor on
-                   its big dial and memory on its small one. The second shows
-                   the network.
-Ivory instrument:  three ivory dials with nickel rims. Processor and memory have
-                   a red zone from 80%.
+White classic:     white classic-car gauge with an odometer.
+Ivory instrument:  ivory dial with a nickel rim. Processor and memory have a
+                   red zone from 80%.
 
 WHAT THE NUMBERS MEAN
 Processor:  the share of the last second in which the processor was not idle,
