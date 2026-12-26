@@ -29,6 +29,13 @@ STYLES (right-click, Style)
 White classic:     white classic-car gauge with an odometer.
 Ivory instrument:  ivory dial with a nickel rim. Processor and memory have a
                    red zone from 80%.
+Steampunk:         riveted brass and enamel, with cogs that turn with the needle.
+Dieselpunk:        black cockpit dial on a bolted gunmetal plate.
+Industrial:        yellow factory gauge with coloured zones and a digital display.
+Modern:            flat white, with one coloured band and a large number.
+Funky:             a flower with a face. Its eyes follow the needle.
+Futuristic:        dark glass with light segments and a cursor.
+For processor and memory, all six of these mark the range from 80% in red.
 
 WHAT THE NUMBERS MEAN
 Processor:  the share of the last second in which the processor was not idle,

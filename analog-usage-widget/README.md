@@ -6,6 +6,10 @@ A Windows 11 desktop widget that shows how much of your Claude session and weekl
 | --- | --- |
 | ![Two ivory gauges, session and weekly](docs/preview-ivory.png) | ![White gauge with a big session dial and a small weekly dial](docs/preview-classic.png) |
 
+Six more styles show the session and the week on a gauge each: steampunk, dieselpunk, industrial, modern, funky and futuristic.
+
+![Session and weekly gauges in the six other styles](docs/preview-more-styles.png)
+
 ## Install
 
 1. Install [Claude Code](https://code.claude.com/docs/en/setup), run `claude` once and sign in with your Claude plan.

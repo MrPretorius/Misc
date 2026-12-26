@@ -26,6 +26,14 @@ STYLES (right-click, Style)
 Ivory instrument:  ivory dial, nickel rim, red zone from 80%.
 White two-in-one:  one white classic-car gauge. The big dial and odometer show
                    the session, the small dial shows the week.
+The next six show the session and the week on a gauge each, with the range from
+80% in red:
+Steampunk:         riveted brass and enamel, with cogs that turn with the needle.
+Dieselpunk:        black cockpit dial on a bolted gunmetal plate.
+Industrial:        yellow factory gauge with coloured zones and a digital display.
+Modern:            flat white, with one coloured band and a large number.
+Funky:             a flower with a face. Its eyes follow the needle.
+Futuristic:        dark glass with light segments and a cursor.
 
 HOW IT READS YOUR USAGE
 It runs   claude -p "/usage" --output-format stream-json --verbose

@@ -266,7 +266,7 @@ namespace AnalogUsage
         public string Note = "";
     }
 
-    // A style of widget. To add one, implement this and list it in WidgetWindow.
+    // A style of widget. To add one, implement this and list it in WidgetWindow, or add a DrawnGauge.
     public interface IInstrument
     {
         void Show(Reading session, Reading weekly);
@@ -705,6 +705,884 @@ namespace AnalogUsage
         }
     }
 
+    // The lettering and marks of a drawn style's dial, in per cent.
+    public class DialScale
+    {
+        public class Mark
+        {
+            public double At;
+            public bool Major;
+            public string Text;      // null for a plain line
+        }
+
+        public readonly string Label;
+        public string Unit = "% USED";
+        public int Digits = 3;
+        public bool Tenths;
+        public double RedFrom = 80;
+        public readonly List<Mark> Marks = new List<Mark>();
+
+        public DialScale(string label)
+        {
+            Label = label;
+            for (int p = 0; p <= 100; p += 2)
+                Marks.Add(new Mark { At = p, Major = p % 10 == 0, Text = p % 20 == 0 ? p.ToString(CultureInfo.InvariantCulture) : null });
+        }
+    }
+
+    // Puts a drawn style on show: one gauge for the session, one for the week.
+    public class DrawnPair : StackPanel, IInstrument
+    {
+        readonly DrawnGauge session, weekly;
+
+        // Null when the name is not one of the drawn styles.
+        public static DrawnPair Create(string style)
+        {
+            DrawnGauge session = DrawnGauge.Create(style, new DialScale("SESSION"));
+            return session == null ? null : new DrawnPair(session, DrawnGauge.Create(style, new DialScale("WEEKLY")));
+        }
+
+        DrawnPair(DrawnGauge session, DrawnGauge weekly)
+        {
+            this.session = session;
+            this.weekly = weekly;
+            Orientation = Orientation.Horizontal;
+            Children.Add(session);
+            Children.Add(weekly);
+        }
+
+        public void Show(Reading sessionNow, Reading weeklyNow)
+        {
+            session.Show(sessionNow.Percent, sessionNow.Percent, sessionNow.Note);
+            weekly.Show(weeklyNow.Percent, weeklyNow.Percent, weeklyNow.Note);
+        }
+    }
+
+    // ---- the drawn styles: steampunk, dieselpunk, industrial, modern, funky and futuristic
+    //
+    // This part, down to "end of the drawn styles", is the same in AnalogUsage.cs and AnalogPerformance.cs.
+
+    // Drawing helpers. Angles are in degrees, clockwise from the top.
+    static class Ink
+    {
+        public const double C = 120;       // centre of a 240 x 240 gauge
+
+        public static double Angle(double percent) { return -135 + percent * 2.7; }
+
+        public static Point At(double angle, double radius) { return At(new Point(C, C), angle, radius); }
+
+        public static Point At(Point centre, double angle, double radius)
+        {
+            double a = angle * Math.PI / 180;
+            return new Point(centre.X + radius * Math.Sin(a), centre.Y - radius * Math.Cos(a));
+        }
+
+        static Color Parse(string colour) { return (Color)ColorConverter.ConvertFromString(colour); }
+
+        public static Brush Flat(string colour)
+        {
+            var brush = new SolidColorBrush(Parse(colour));
+            brush.Freeze();
+            return brush;
+        }
+
+        public static Pen Pen(string colour, double width)
+        {
+            var pen = new Pen(Flat(colour), width);
+            pen.Freeze();
+            return pen;
+        }
+
+        // Stops are pairs: a colour, then its place from 0 to 1.
+        static T Stops<T>(T brush, object[] stops) where T : GradientBrush
+        {
+            for (int i = 0; i < stops.Length; i += 2)
+                brush.GradientStops.Add(new GradientStop(Parse((string)stops[i]), Convert.ToDouble(stops[i + 1])));
+            brush.Freeze();
+            return brush;
+        }
+
+        // Light falling from the upper left.
+        public static Brush Slope(params object[] stops)
+        {
+            return Stops(new LinearGradientBrush { StartPoint = new Point(.15, .05), EndPoint = new Point(.85, .95) }, stops);
+        }
+
+        public static Brush Down(params object[] stops)
+        {
+            return Stops(new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) }, stops);
+        }
+
+        public static Brush Round(params object[] stops)
+        {
+            return Stops(new RadialGradientBrush { GradientOrigin = new Point(.38, .32) }, stops);
+        }
+
+        public static void Disc(DrawingContext dc, Brush fill, Pen edge, double radius)
+        {
+            dc.DrawEllipse(fill, edge, new Point(C, C), radius, radius);
+        }
+
+        public static void Arc(DrawingContext dc, Pen pen, double from, double to, double radius)
+        {
+            if (to - from < .01) return;
+            var shape = new StreamGeometry();
+            using (var c = shape.Open())
+            {
+                c.BeginFigure(At(from, radius), false, false);
+                c.ArcTo(At(to, radius), new Size(radius, radius), 0, to - from > 180, SweepDirection.Clockwise, true, false);
+            }
+            dc.DrawGeometry(null, pen, shape);
+        }
+
+        public static void Line(DrawingContext dc, Pen pen, double angle, double inner, double outer)
+        {
+            dc.DrawLine(pen, At(angle, inner), At(angle, outer));
+        }
+
+        // A piece of a ring.
+        public static Geometry Sector(double from, double to, double inner, double outer)
+        {
+            var shape = new StreamGeometry();
+            using (var c = shape.Open())
+            {
+                bool large = to - from > 180;
+                c.BeginFigure(At(from, outer), true, true);
+                c.ArcTo(At(to, outer), new Size(outer, outer), 0, large, SweepDirection.Clockwise, true, false);
+                c.LineTo(At(to, inner), true, false);
+                c.ArcTo(At(from, inner), new Size(inner, inner), 0, large, SweepDirection.Counterclockwise, true, false);
+            }
+            shape.Freeze();
+            return shape;
+        }
+
+        public static Geometry Polygon(params Point[] points)
+        {
+            var shape = new StreamGeometry();
+            using (var c = shape.Open())
+            {
+                c.BeginFigure(points[0], true, true);
+                for (int i = 1; i < points.Length; i++) c.LineTo(points[i], true, true);
+            }
+            shape.Freeze();
+            return shape;
+        }
+
+        public static Geometry Hexagon(Point centre, double radius, double turn)
+        {
+            var points = new Point[6];
+            for (int i = 0; i < 6; i++) points[i] = At(centre, turn + i * 60, radius);
+            return Polygon(points);
+        }
+
+        // A spoked cogwheel. Tooth number one points up.
+        public static Geometry Cog(Point centre, int teeth, double radius)
+        {
+            const double Half = 1.9;            // half the height of a tooth
+            var points = new List<Point>();
+            double step = 360.0 / teeth;
+            for (int i = 0; i < teeth; i++)
+            {
+                points.Add(At(centre, (i - .32) * step, radius - Half));
+                points.Add(At(centre, (i - .17) * step, radius + Half));
+                points.Add(At(centre, (i + .17) * step, radius + Half));
+                points.Add(At(centre, (i + .32) * step, radius - Half));
+            }
+            Geometry shape = Polygon(points.ToArray());
+            double hole = radius * .2, reach = radius * .55;
+            for (int i = 0; i < 5; i++)
+                shape = Geometry.Combine(shape, new EllipseGeometry(At(centre, i * 72 + 36, reach), hole, hole), GeometryCombineMode.Exclude, null);
+            shape.Freeze();
+            return shape;
+        }
+
+        public static void Text(DrawingContext dc, string text, FontFamily family, double size, FontWeight weight, Brush fill, Point at, double turn)
+        {
+#pragma warning disable 618
+            var t = new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                new Typeface(family, FontStyles.Normal, weight, FontStretches.Normal), size, fill);
+#pragma warning restore 618
+            dc.PushTransform(new RotateTransform(turn, at.X, at.Y));
+            dc.DrawText(t, new Point(at.X - t.Width / 2, at.Y - t.Height / 2));
+            dc.Pop();
+        }
+
+        // A slotted screw head.
+        public static void Screw(DrawingContext dc, Point at, double radius, Brush metal, Pen edge, double turn)
+        {
+            dc.DrawEllipse(metal, edge, at, radius, radius);
+            dc.DrawLine(new Pen(edge.Brush, radius * .3), At(at, turn, radius * .75), At(at, turn + 180, radius * .75));
+        }
+    }
+
+    // A part that never moves, drawn by the function it is given.
+    public class Painted : FrameworkElement
+    {
+        readonly Action<DrawingContext> paint;
+        public Painted(Action<DrawingContext> paint) { this.paint = paint; Width = Height = 2 * Ink.C; }
+        protected override void OnRender(DrawingContext dc) { paint(dc); }
+    }
+
+    // A part that is redrawn as the needle moves. It is given the needle's angle.
+    public class Following : FrameworkElement
+    {
+        static readonly DependencyProperty AngleProperty = DependencyProperty.Register("Angle", typeof(double), typeof(Following),
+            new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
+        readonly Action<DrawingContext, double> paint;
+
+        public Following(RotateTransform needle, Action<DrawingContext, double> paint)
+        {
+            this.paint = paint;
+            Width = Height = 2 * Ink.C;
+            IsHitTestVisible = false;
+            System.Windows.Data.BindingOperations.SetBinding(this, AngleProperty, new System.Windows.Data.Binding("Angle") { Source = needle });
+        }
+
+        protected override void OnRender(DrawingContext dc) { paint(dc, (double)GetValue(AngleProperty)); }
+    }
+
+    // A liquid crystal display with seven-segment digits.
+    public class SegmentDisplay : FrameworkElement
+    {
+        // Which segments make each digit: top, upper right, lower right, bottom, lower left, upper left, middle.
+        static readonly int[] Shapes = { 0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F };
+        const double Cell = 14, DigitWidth = 9.5, DigitHeight = 17;
+        readonly int cells;
+        string text = "";
+
+        public SegmentDisplay(int cells) { this.cells = cells; Width = cells * Cell + 9; Height = 25; }
+
+        public string Text
+        {
+            set { if (text != value) { text = value; InvalidateVisual(); } }
+        }
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            dc.DrawRoundedRectangle(Ink.Down("#FF9DAA94", 0, "#FFC3CDB6", 1), Ink.Pen("#FF2B2E2C", 2), new Rect(0, 0, Width, Height), 2, 2);
+            Brush on = Ink.Flat("#FF1B211A"), off = Ink.Flat("#141B211A");
+            string plain = text.Replace(".", "").PadLeft(cells);
+            int point = text.IndexOf('.') < 0 ? -1 : cells - (text.Length - text.IndexOf('.'));
+            for (int i = 0; i < cells; i++)
+            {
+                double x = 6 + i * Cell, y = 4;
+                char c = plain[i];
+                int lit = c >= '0' && c <= '9' ? Shapes[c - '0'] : c == '-' ? 0x40 : 0;
+                for (int s = 0; s < 7; s++) dc.DrawGeometry((lit >> s & 1) == 1 ? on : off, null, Segment(s, x, y));
+                if (i == point) dc.DrawRectangle(on, null, new Rect(x + DigitWidth + 1.2, y + DigitHeight - 2, 2, 2));
+            }
+        }
+
+        static Geometry Segment(int s, double x, double y)
+        {
+            const double T = 1.1, Gap = .4, Mid = DigitHeight / 2;      // T: half the thickness of a segment
+            if (s == 0 || s == 3 || s == 6)
+            {
+                double cy = y + (s == 0 ? T : s == 3 ? DigitHeight - T : Mid), l = x + T + Gap, r = x + DigitWidth - T - Gap;
+                return Ink.Polygon(new Point(l, cy), new Point(l + T, cy - T), new Point(r - T, cy - T), new Point(r, cy), new Point(r - T, cy + T), new Point(l + T, cy + T));
+            }
+            double cx = x + (s == 1 || s == 2 ? DigitWidth - T : T);
+            double top = y + (s == 1 || s == 5 ? T : Mid) + Gap, bottom = y + (s == 1 || s == 5 ? Mid : DigitHeight - T) - Gap;
+            return Ink.Polygon(new Point(cx, top), new Point(cx + T, top + T), new Point(cx + T, bottom - T), new Point(cx, bottom), new Point(cx - T, bottom - T), new Point(cx - T, top + T));
+        }
+    }
+
+    // What the drawn styles share. Each style draws its face, places its moving parts and shows the readings.
+    public abstract class DrawnGauge : Gauge
+    {
+        protected const double C = Ink.C;
+        protected readonly DialScale Scale;
+        protected readonly RotateTransform Turn = new RotateTransform(Ink.Angle(-3), C, C);
+        readonly RotateTransform shadowTurn = new RotateTransform(Ink.Angle(-3), C, C);
+
+        // Saved names and menu names, in menu order.
+        public static readonly string[,] Names =
+        {
+            { "steampunk", "Steampunk" }, { "dieselpunk", "Dieselpunk" }, { "industrial", "Industrial" },
+            { "modern", "Modern" }, { "funky", "Funky" }, { "futuristic", "Futuristic" }
+        };
+
+        // Null when the name is not one of these styles.
+        public static DrawnGauge Create(string style, DialScale scale)
+        {
+            switch (style)
+            {
+                case "steampunk": return new SteampunkGauge(scale);
+                case "dieselpunk": return new DieselpunkGauge(scale);
+                case "industrial": return new IndustrialGauge(scale);
+                case "modern": return new ModernGauge(scale);
+                case "funky": return new FunkyGauge(scale);
+                case "futuristic": return new FuturisticGauge(scale);
+                default: return null;
+            }
+        }
+
+        protected DrawnGauge(DialScale scale)
+        {
+            Scale = scale;
+            Width = Height = 2 * C;
+        }
+
+        // Position: 0 to 100 around the dial, or null to park the needle. Figure: the number to print.
+        public void Show(double? position, double? figure, string caption)
+        {
+            double angle = Ink.Angle(position ?? -3);
+            Swing(angle, Turn, shadowTurn);
+            Update(angle, position, figure, caption);
+        }
+
+        protected abstract void Update(double angle, double? position, double? figure, string caption);
+
+        protected bool HasRedZone { get { return Scale.RedFrom < 100; } }
+        protected bool InRedZone(double? position) { return HasRedZone && position >= Scale.RedFrom; }
+
+        // The fixed face is drawn once and kept as a picture, so the needle can move cheaply over it.
+        protected void AddFace(Action<DrawingContext> paint)
+        {
+            Children.Add(new Painted(paint)
+            {
+                Effect = new DropShadowEffect { BlurRadius = 9, ShadowDepth = 3, Opacity = .5, Direction = 290 },
+                CacheMode = new BitmapCache(3)
+            });
+        }
+
+        protected void AddNeedle(string shape, Brush fill, Brush edge, double edgeWidth)
+        {
+            Children.Add(Needle(shape, shadowTurn, C, C, Ink.Flat("#50000000"), 2, 3));
+            var needle = (System.Windows.Shapes.Path)Needle(shape, Turn, C, C, fill, 0, 0);
+            needle.Stroke = edge;
+            needle.StrokeThickness = edgeWidth;
+            needle.StrokeLineJoin = PenLineJoin.Round;
+            Children.Add(needle);
+        }
+
+        // A line of text, centred on the gauge at height y.
+        protected TextBlock AddText(string family, double size, FontWeight weight, string colour, double y)
+        {
+            var text = new TextBlock
+            {
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                FontFamily = new FontFamily(family), FontSize = size, FontWeight = weight, Foreground = Ink.Flat(colour)
+            };
+            double height = size * 1.6;
+            Place(new Border { Width = 160, Height = height, Child = text, IsHitTestVisible = false }, C - 80, y - height / 2);
+            return text;
+        }
+
+        // Mechanical number wheels.
+        protected TextBlock[] AddDrums(double top, string family, FontWeight weight, string colour, Brush drum, Brush frame)
+        {
+            int count = Scale.Digits;
+            double each = count > 3 ? 14 : 16, width = count * (each + 1) + 3;
+            var drums = new TextBlock[count];
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            for (int i = 0; i < count; i++)
+            {
+                drums[i] = new TextBlock
+                {
+                    FontFamily = new FontFamily(family), FontSize = 15, FontWeight = weight, Foreground = Ink.Flat(colour),
+                    HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
+                };
+                row.Children.Add(new Border { Width = each, Margin = new Thickness(i == 0 ? 0 : 1, 0, 0, 0), Background = drum, Child = drums[i] });
+            }
+            Place(new Border
+            {
+                Width = width + 1, Height = 22, Background = Brushes.Black, BorderBrush = frame,
+                BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(2), Child = row
+            }, C - (width + 1) / 2, top);
+            return drums;
+        }
+
+        protected static void Turnover(TextBlock[] drums, double? figure)
+        {
+            string text = figure.HasValue ? Whole(figure.Value).PadLeft(drums.Length) : new string('-', drums.Length);
+            for (int i = 0; i < drums.Length; i++) drums[i].Text = text[i].ToString();
+        }
+
+        static string Whole(double figure)
+        {
+            return Math.Round(figure, MidpointRounding.AwayFromZero).ToString("0", CultureInfo.InvariantCulture);
+        }
+
+        // The figure as text, with tenths where the scale has them and there is room.
+        protected string Figure(double? figure, double tenthsBelow)
+        {
+            if (!figure.HasValue) return "--";
+            return Scale.Tenths && figure < tenthsBelow - .05 ? figure.Value.ToString("0.0", CultureInfo.InvariantCulture) : Whole(figure.Value);
+        }
+
+        protected string FriendlyLabel { get { return Scale.Label.Substring(0, 1) + Scale.Label.Substring(1).ToLowerInvariant(); } }
+        protected string FriendlyUnit { get { return Scale.Unit.Replace("USED", "used").Replace("MBIT/S", "Mbit/s"); } }
+    }
+
+    // Riveted brass, an enamel ring and open clockwork that the needle drives.
+    public class SteampunkGauge : DrawnGauge
+    {
+        const string Serif = "Georgia";
+        const string Even = "Cambria, Caladea, Georgia";      // Georgia's own digits differ in height
+        const int CentreTeeth = 18;
+
+        // Two cogs in mesh with the one on the needle's shaft: direction from the centre, teeth.
+        static readonly double[,] Train = { { 52, 13 }, { -58, 11 } };
+        readonly RotateTransform[] train = new RotateTransform[2];
+        readonly TextBlock[] drums;
+        readonly TextBlock caption;
+
+        static double CogRadius(double teeth) { return teeth * 1.18; }
+
+        // The angle of a cog that keeps its teeth in the gaps of the centre one.
+        static double Meshed(int cog, double centreAngle)
+        {
+            double direction = Train[cog, 0], teeth = Train[cog, 1];
+            return direction + 180 - 180 / teeth + (direction - centreAngle) * CentreTeeth / teeth;
+        }
+
+        public SteampunkGauge(DialScale scale) : base(scale)
+        {
+            AddFace(PaintFace);
+
+            Brush brass = Ink.Slope("#FFF3D48A", 0, "#FFB9852F", .5, "#FF75501A", 1), copper = Ink.Slope("#FFF0A981", 0, "#FFAE5B34", .55, "#FF6B3018", 1);
+            for (int i = 0; i < 2; i++)
+            {
+                Point at = Ink.At(Train[i, 0], CogRadius(CentreTeeth) + CogRadius(Train[i, 1]));
+                train[i] = new RotateTransform(Meshed(i, Turn.Angle), at.X, at.Y);
+                AddCog(at, (int)Train[i, 1], copper, train[i]);
+            }
+            AddCog(new Point(C, C), CentreTeeth, brass, Turn);
+
+            drums = AddDrums(154, Even, FontWeights.Bold, "#FFF7E7C1", Ink.Down("#FF120B06", 0, "#FF5A3D22", .45, "#FF120B06", 1),
+                Ink.Down("#FFF3D48A", 0, "#FFB9852F", .4, "#FF5E3D12", 1));
+            caption = AddText(Even, 9, FontWeights.Bold, "#FF3A2412", 201);
+            // A blued steel spade hand.
+            AddNeedle("M 120,33 L 122,47 C 131,55 128,65 121.6,64 L 123,120 L 121.8,137 A 5.5,5.5 0 1 1 118.2,137 L 117,120 L 118.4,64 C 112,65 109,55 118,47 Z",
+                Ink.Flat("#FF1D3557"), Ink.Flat("#FF0C1626"), .7);
+            Place(new Painted(dc => Ink.Screw(dc, new Point(C, C), 9, Ink.Round("#FFFFF0BE", 0, "#FFC08A32", .6, "#FF6A4514", 1), Ink.Pen("#FF3A240A", 1), 35)) { IsHitTestVisible = false }, 0, 0);
+        }
+
+        void AddCog(Point at, int teeth, Brush metal, RotateTransform turn)
+        {
+            Children.Add(new System.Windows.Shapes.Path
+            {
+                Data = Ink.Cog(at, teeth, CogRadius(teeth)), Fill = metal, Stroke = Ink.Flat("#FF2A1808"), StrokeThickness = .7,
+                RenderTransform = turn, IsHitTestVisible = false
+            });
+        }
+
+        void PaintFace(DrawingContext dc)
+        {
+            // Brass rim with domed rivets, then a copper lip.
+            Ink.Disc(dc, Ink.Slope("#FFFBE9B4", 0, "#FFC59339", .3, "#FF6E4917", .68, "#FFE2BA68", 1), Ink.Pen("#FF38230A", 1.2), 114);
+            Ink.Disc(dc, Ink.Slope("#FF5F3D12", 0, "#FFB9852F", .5, "#FFF8E2A4", 1), null, 100);
+            Ink.Disc(dc, Ink.Slope("#FFE79A6E", 0, "#FF7A3A1E", 1), Ink.Pen("#FF38230A", .8), 98);
+            for (int i = 0; i < 12; i++)
+            {
+                Point at = Ink.At(i * 30 + 15, 107);
+                dc.DrawEllipse(Ink.Flat("#70301C06"), null, new Point(at.X + 1, at.Y + 1.4), 4.4, 4.4);
+                dc.DrawEllipse(Ink.Round("#FFFFF3CB", 0, "#FFC9973F", .55, "#FF6A4514", 1), Ink.Pen("#FF4A3010", .5), at, 4, 4);
+            }
+
+            // Aged enamel ring around the open movement.
+            Ink.Disc(dc, Ink.Round("#FFF8EBCB", 0, "#FFEBD7AC", .75, "#FFC7A56C", 1), null, 95);
+            Ink.Disc(dc, Ink.Round("#FF4A3220", 0, "#FF2A1A0E", .6, "#FF100904", 1), Ink.Pen("#FFB9852F", 2.4), 55);
+
+            if (HasRedZone) dc.DrawGeometry(Ink.Flat("#FFA8321C"), null, Ink.Sector(Ink.Angle(Scale.RedFrom), Ink.Angle(100), 87, 92));
+            Ink.Arc(dc, Ink.Pen("#FF3A2412", 1), -135, 135, 92);
+            Ink.Arc(dc, Ink.Pen("#FF3A2412", .7), -135, 135, 87);
+            foreach (var mark in Scale.Marks)
+            {
+                double a = Ink.Angle(mark.At);
+                Ink.Line(dc, Ink.Pen("#FF3A2412", mark.Major ? 2.2 : .8), a, mark.Major ? 82 : 87, 92);
+                if (mark.Text == null) continue;
+                Ink.Text(dc, mark.Text, new FontFamily(Serif), 15, FontWeights.Bold, Ink.Flat("#FF3A2412"), Ink.At(a, 70), 0);
+            }
+            Ink.Text(dc, Scale.Label, new FontFamily(Serif), 10.5, FontWeights.Bold, Ink.Flat("#FF3A2412"), new Point(C, 187), 0);
+        }
+
+        protected override void Update(double angle, double? position, double? figure, string text)
+        {
+            for (int i = 0; i < 2; i++) Swing(Meshed(i, angle), train[i]);
+            Turnover(drums, figure);
+            caption.Text = text;
+        }
+    }
+
+    // A black cockpit instrument on a bolted gunmetal flange, with luminous paint.
+    public class DieselpunkGauge : DrawnGauge
+    {
+        const string Poster = "Impact, Arial Black";
+        readonly TextBlock[] drums;
+        readonly TextBlock caption;
+
+        public DieselpunkGauge(DialScale scale) : base(scale)
+        {
+            AddFace(PaintFace);
+            drums = AddDrums(145, Poster, FontWeights.Normal, "#FFF0E4B4", Ink.Down("#FF050505", 0, "#FF3C3D38", .45, "#FF050505", 1),
+                Ink.Down("#FF23241F", 0, "#FF8B8C7E", 1));
+            caption = AddText("Arial", 8.5, FontWeights.Bold, "#FFD9CFA0", 194);
+            AddNeedle("M 120,30 L 125.5,58 L 123.5,120 L 126,136 L 114,136 L 116.5,120 L 114.5,58 Z", Ink.Flat("#FFF08A1D"), Ink.Flat("#FF3A1C02"), .8);
+            Place(new Painted(delegate(DrawingContext dc)
+            {
+                var centre = new Point(C, C);
+                dc.DrawEllipse(Ink.Slope("#FF8A8D80", 0, "#FF2A2B27", 1), Ink.Pen("#FF0B0B0A", 1), centre, 13, 13);
+                dc.DrawGeometry(Ink.Slope("#FF3A3C36", 0, "#FF8D9082", 1), Ink.Pen("#FF0B0B0A", .8), Ink.Hexagon(centre, 8, 15));
+            }) { IsHitTestVisible = false }, 0, 0);
+        }
+
+        static Geometry Flange(double half, double cut)
+        {
+            double a = C - half, b = C + half;
+            return Ink.Polygon(new Point(a + cut, a), new Point(b - cut, a), new Point(b, a + cut), new Point(b, b - cut),
+                new Point(b - cut, b), new Point(a + cut, b), new Point(a, b - cut), new Point(a, a + cut));
+        }
+
+        void PaintFace(DrawingContext dc)
+        {
+            // Flange with a machined edge and a slotted bolt in each corner.
+            dc.DrawGeometry(Ink.Slope("#FF9A9D8E", 0, "#FF5B5E54", .35, "#FF34362F", 1), Ink.Pen("#FF11120F", 1.2), Flange(111, 30));
+            dc.DrawGeometry(Ink.Slope("#FF565950", 0, "#FF6A6D61", .5, "#FF3C3E37", 1), Ink.Pen("#FF23251F", .8), Flange(106, 28));
+            for (int i = 0; i < 4; i++)
+            {
+                Point at = Ink.At(45 + i * 90, 117);
+                dc.DrawEllipse(Ink.Flat("#90000000"), null, new Point(at.X + 1, at.Y + 1.5), 9.5, 9.5);
+                Ink.Screw(dc, at, 8.5, Ink.Slope("#FFC9CBBB", 0, "#FF6B6E62", .6, "#FF44463E", 1), Ink.Pen("#FF171814", 1), 20 + i * 67);
+            }
+
+            // Stepped rim.
+            Ink.Disc(dc, Ink.Slope("#FF22231F", 0, "#FFA6A998", 1), Ink.Pen("#FF11120F", 1), 103);
+            Ink.Disc(dc, Ink.Slope("#FFC98A45", 0, "#FF6B3F17", .55, "#FFB87A38", 1), Ink.Pen("#FF11120F", .8), 99);
+            Ink.Disc(dc, Ink.Flat("#FF161713"), null, 95);
+            // Sunrays behind the scale, as on a 1930s radio.
+            for (int i = 0; i < 18; i++)
+                dc.DrawGeometry(Ink.Flat("#FF262822"), null, Ink.Sector(-135 + i * 15 + 3.75, -135 + i * 15 + 11.25, 20, 94));
+            Ink.Disc(dc, Ink.Flat("#FF161713"), null, 51);
+
+            if (HasRedZone) dc.DrawGeometry(Ink.Flat("#FFC93A1C"), null, Ink.Sector(Ink.Angle(Scale.RedFrom), Ink.Angle(100), 87, 92));
+            foreach (var mark in Scale.Marks)
+            {
+                double a = Ink.Angle(mark.At);
+                if (mark.Major)
+                    dc.DrawGeometry(Ink.Flat("#FFEDE3B2"), null, Ink.Polygon(Ink.At(a - 1.9, 92), Ink.At(a + 1.9, 92), Ink.At(a + .9, 78), Ink.At(a - .9, 78)));
+                else Ink.Line(dc, Ink.Pen("#FFBDB58C", 1.1), a, 86, 92);
+                if (mark.Text != null)
+                    Ink.Text(dc, mark.Text, new FontFamily(Poster), 19, FontWeights.Normal, Ink.Flat("#FFEDE3B2"), Ink.At(a, 64), 0);
+            }
+
+            // A winged bolt above the hub.
+            for (int side = -1; side <= 1; side += 2)
+                for (int i = 0; i < 3; i++)
+                {
+                    double y = 86 + i * 4.6, far = 31 - i * 7;
+                    dc.DrawGeometry(Ink.Flat("#FFC98A45"), null, Ink.Polygon(new Point(C + side * 8, y), new Point(C + side * far, y), new Point(C + side * (far - 3.5), y + 2.8), new Point(C + side * 8, y + 2.8)));
+                }
+            dc.DrawGeometry(Ink.Flat("#FFEDE3B2"), null, Geometry.Parse("M 122.5,81 L 115.5,93 L 119.5,93 L 117,103 L 124.5,90.5 L 120.5,90.5 Z"));
+
+            Ink.Text(dc, Scale.Label, new FontFamily(Poster), 13, FontWeights.Normal, Ink.Flat("#FFEDE3B2"), new Point(C, 178), 0);
+        }
+
+        protected override void Update(double angle, double? position, double? figure, string text)
+        {
+            Turnover(drums, figure);
+            caption.Text = text;
+        }
+    }
+
+    // A process gauge from the factory floor: safety yellow, hazard stripes and a liquid crystal display.
+    public class IndustrialGauge : DrawnGauge
+    {
+        const string Din = "Bahnschrift, DIN Alternate, Arial";
+        readonly SegmentDisplay display;
+        readonly TextBlock caption;
+
+        public IndustrialGauge(DialScale scale) : base(scale)
+        {
+            AddFace(PaintFace);
+            display = new SegmentDisplay(scale.Digits);
+            Place(display, C - display.Width / 2, 139);
+            caption = AddText(Din, 9.5, FontWeights.SemiBold, "#FF1D1F20", 180);
+            AddNeedle("M 119,36 L 121,36 L 122.6,120 L 122.6,137 L 117.4,137 L 117.4,120 Z", Ink.Flat("#FFD8231A"), Ink.Flat("#FF7A0F0A"), .5);
+            Place(new Painted(delegate(DrawingContext dc)
+            {
+                var centre = new Point(C, C);
+                dc.DrawEllipse(Ink.Flat("#FF1D1F20"), null, centre, 12, 12);
+                dc.DrawGeometry(Ink.Slope("#FFF2F4F5", 0, "#FF8E9497", 1), Ink.Pen("#FF3A3E40", .7), Ink.Hexagon(centre, 8.5, 0));
+                dc.DrawEllipse(Ink.Slope("#FF7C8285", 0, "#FFDDE1E3", 1), Ink.Pen("#FF3A3E40", .5), centre, 4, 4);
+            }) { IsHitTestVisible = false }, 0, 0);
+        }
+
+        void PaintFace(DrawingContext dc)
+        {
+            // Cast housing with six bolted lugs.
+            Geometry housing = new EllipseGeometry(new Point(C, C), 107, 107);
+            for (int i = 0; i < 6; i++)
+                housing = Geometry.Combine(housing, new EllipseGeometry(Ink.At(30 + i * 60, 102), 13.5, 13.5), GeometryCombineMode.Union, null);
+            dc.DrawGeometry(Ink.Slope("#FFFFDF5E", 0, "#FFF7BE0B", .45, "#FFC98F00", 1), Ink.Pen("#FF5C4300", 1.2), housing);
+            Ink.Disc(dc, null, Ink.Pen("#80FFF0A8", 1.4), 103);
+            for (int i = 0; i < 6; i++)
+            {
+                Point at = Ink.At(30 + i * 60, 103);
+                dc.DrawEllipse(Ink.Slope("#FFF4F6F7", 0, "#FF868C90", 1), Ink.Pen("#FF3F4446", .8), at, 7, 7);
+                dc.DrawGeometry(Ink.Flat("#FF2A2D2F"), null, Ink.Hexagon(at, 3.8, i * 23));
+            }
+
+            Ink.Disc(dc, Ink.Flat("#FF1D1F20"), null, 94);
+            Ink.Disc(dc, Ink.Round("#FFFFFFFF", 0, "#FFF3F5F4", .8, "#FFD9DDDC", 1), null, 90);
+
+            // Working range, caution and danger. Without a red zone the band is plain.
+            if (HasRedZone)
+            {
+                double caution = Scale.RedFrom - 20;
+                dc.DrawGeometry(Ink.Flat("#FF2E9E57"), null, Ink.Sector(-135, Ink.Angle(caution), 80, 87));
+                dc.DrawGeometry(Ink.Flat("#FFF5B400"), null, Ink.Sector(Ink.Angle(caution), Ink.Angle(Scale.RedFrom), 80, 87));
+                dc.DrawGeometry(Ink.Flat("#FFD8231A"), null, Ink.Sector(Ink.Angle(Scale.RedFrom), 135, 80, 87));
+            }
+            else dc.DrawGeometry(Ink.Flat("#FF9FB4C0"), null, Ink.Sector(-135, 135, 80, 87));
+
+            foreach (var mark in Scale.Marks)
+            {
+                double a = Ink.Angle(mark.At);
+                Ink.Line(dc, Ink.Pen("#FF1D1F20", mark.Major ? 2.4 : .9), a, mark.Major ? 75 : 80, 87);
+                if (mark.Text != null)
+                    Ink.Text(dc, mark.Text, new FontFamily(Din), 15, FontWeights.Bold, Ink.Flat("#FF1D1F20"), Ink.At(a, 62), 0);
+            }
+            Ink.Text(dc, Scale.Label, new FontFamily(Din), 11.5, FontWeights.Bold, Ink.Flat("#FF1D1F20"), new Point(C, 87), 0);
+            Ink.Text(dc, Scale.Unit, new FontFamily(Din), 8.5, FontWeights.Normal, Ink.Flat("#FF1D1F20"), new Point(C, 99), 0);
+
+            // Hazard stripes in the gap of the scale.
+            Geometry plate = Ink.Sector(154, 206, 72, 87);
+            dc.DrawGeometry(Ink.Flat("#FFF7BE0B"), null, plate);
+            dc.PushClip(plate);
+            for (double x = 40; x < 200; x += 16)
+                dc.DrawGeometry(Ink.Flat("#FF1D1F20"), null, Ink.Polygon(new Point(x + 34, 174), new Point(x + 42, 174), new Point(x + 6, 210), new Point(x - 2, 210)));
+            dc.Pop();
+        }
+
+        protected override void Update(double angle, double? position, double? figure, string text)
+        {
+            display.Text = Figure(figure, 1000);
+            caption.Text = text;
+        }
+    }
+
+    // Flat and quiet: one coloured band, a small handle and a large number.
+    public class ModernGauge : DrawnGauge
+    {
+        const string Sans = "Segoe UI Variable Display, Segoe UI, Selawik, Arial";
+        const string Blue = "#FF2457F5", Alarm = "#FFE0322F";
+        const double Track = 94;
+        readonly TextBlock number, caption;
+        readonly System.Windows.Shapes.Ellipse handle;
+        readonly Following band;
+        Pen bandPen = BandPen(Blue);
+        string colour = Blue;
+
+        static Pen BandPen(string colour)
+        {
+            return new Pen(Ink.Flat(colour), 11) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        }
+
+        public ModernGauge(DialScale scale) : base(scale)
+        {
+            AddFace(PaintFace);
+            band = new Following(Turn, (dc, angle) => Ink.Arc(dc, bandPen, -135, Math.Min(135, angle), Track));
+            Children.Add(band);
+
+            handle = new System.Windows.Shapes.Ellipse
+            {
+                Width = 19, Height = 19, Fill = Brushes.White, Stroke = Ink.Flat(Blue), StrokeThickness = 5, IsHitTestVisible = false,
+                RenderTransform = new TransformGroup { Children = { new TranslateTransform(C - 9.5, C - Track - 9.5), Turn } }
+            };
+            Children.Add(handle);
+
+            number = AddText(Sans, 52, FontWeights.SemiBold, "#FF141B2D", 115);
+            caption = AddText(Sans, 10, FontWeights.Normal, "#FF5A6478", 199);
+        }
+
+        void PaintFace(DrawingContext dc)
+        {
+            Ink.Disc(dc, Ink.Down("#FFFFFFFF", 0, "#FFF0F3F8", 1), Ink.Pen("#FFD3D9E3", 1), 112);
+            var track = new Pen(Ink.Flat("#FFE1E6EF"), 11) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            Ink.Arc(dc, track, -135, 135, Track);
+            foreach (var mark in Scale.Marks)
+                if (mark.Text != null)
+                    Ink.Text(dc, mark.Text, new FontFamily(Sans), 10.5, FontWeights.Normal, Ink.Flat("#FF5A6478"), Ink.At(Ink.Angle(mark.At), 77), 0);
+            Ink.Text(dc, FriendlyLabel, new FontFamily(Sans), 14, FontWeights.SemiBold, Ink.Flat("#FF141B2D"), new Point(C, 77), 0);
+            Ink.Text(dc, FriendlyUnit, new FontFamily(Sans), 12, FontWeights.Normal, Ink.Flat("#FF5A6478"), new Point(C, 150), 0);
+        }
+
+        protected override void Update(double angle, double? position, double? figure, string text)
+        {
+            string wanted = InRedZone(position) ? Alarm : Blue;
+            if (wanted != colour)
+            {
+                colour = wanted;
+                bandPen = BandPen(colour);
+                handle.Stroke = bandPen.Brush;
+                band.InvalidateVisual();
+            }
+            number.Text = Figure(figure, 100);
+            caption.Text = text;
+        }
+    }
+
+    // A flower with a face. Its eyes follow the needle, and it changes colour as the reading climbs.
+    public class FunkyGauge : DrawnGauge
+    {
+        const string Fat = "Arial Black, Segoe UI Black";
+        const string Plum = "#FF3A0F6B";
+        static readonly string[] Party = { "#FFE6177E", "#FFE85D00", "#FF008C95", "#FF7A2BE0" };
+        readonly System.Windows.Shapes.Ellipse face;
+        readonly TextBlock number, caption;
+
+        public FunkyGauge(DialScale scale) : base(scale)
+        {
+            AddFace(PaintFace);
+            face = new System.Windows.Shapes.Ellipse { Width = 116, Height = 116, Stroke = Ink.Flat(Plum), StrokeThickness = 2.5 };
+            Place(face, C - 58, C - 58);
+
+            foreach (double x in new[] { C - 23, C + 23 })
+            {
+                var eye = new Point(x, 100);
+                Place(new Painted(dc => dc.DrawEllipse(Brushes.White, Ink.Pen(Plum, 2.5), eye, 15, 15)), 0, 0);
+                // Turned about the middle of the eye by the needle's own angle.
+                var look = new TransformGroup { Children = { new TranslateTransform(C - eye.X, C - eye.Y), Turn, new TranslateTransform(eye.X - C, eye.Y - C) } };
+                Children.Add(new Painted(delegate(DrawingContext dc)
+                {
+                    dc.DrawEllipse(Ink.Flat(Plum), null, new Point(eye.X, eye.Y - 6), 7, 7);
+                    dc.DrawEllipse(Brushes.White, null, new Point(eye.X, eye.Y - 9), 2, 2);
+                }) { RenderTransform = look, IsHitTestVisible = false });
+            }
+
+            // The number sits in the mouth.
+            Place(new Painted(dc => dc.DrawGeometry(Ink.Flat(Plum), null, Geometry.Parse("M 86,138 Q 120,146 154,138 Q 153,170 120,171 Q 87,170 86,138 Z"))), 0, 0);
+            number = AddText(Fat, 17, FontWeights.Black, "#FFFFFFFF", 154);
+            caption = AddText("Arial", 8.5, FontWeights.Bold, Plum, 189);
+
+            AddNeedle("M 120,35 L 132,57 L 124.5,55 L 124.5,120 L 115.5,120 L 115.5,55 L 108,57 Z", Ink.Flat("#FF14D2C6"), Ink.Flat(Plum), 2.2);
+            Place(new Painted(delegate(DrawingContext dc)
+            {
+                dc.DrawEllipse(Ink.Flat("#FFFF4F9A"), Ink.Pen(Plum, 2.5), new Point(C, C), 11, 11);
+                dc.DrawEllipse(Ink.Flat("#C0FFFFFF"), null, new Point(C - 3.5, C - 4), 3, 2.2);
+            }) { IsHitTestVisible = false }, 0, 0);
+        }
+
+        void PaintFace(DrawingContext dc)
+        {
+            var petals = new Point[360];
+            for (int i = 0; i < petals.Length; i++) petals[i] = Ink.At(i, 106 + 6.5 * Math.Cos(12 * i * Math.PI / 180));
+            dc.DrawGeometry(Ink.Flat("#FFFF3D9A"), Ink.Pen(Plum, 2.5), Ink.Polygon(petals));
+            Ink.Disc(dc, Ink.Flat("#FFFF9417"), Ink.Pen(Plum, 2), 99);
+            Ink.Disc(dc, Ink.Flat("#FFFFF6D6"), Ink.Pen(Plum, 2), 94);
+
+            int turn = 0;
+            foreach (var mark in Scale.Marks)
+            {
+                double a = Ink.Angle(mark.At);
+                Brush paint = Ink.Flat(HasRedZone && mark.At >= Scale.RedFrom ? "#FFE3202B" : mark.Major ? Party[turn++ % Party.Length] : Plum);
+                double size = mark.Major ? 3.4 : 1.2;
+                dc.DrawEllipse(paint, null, Ink.At(a, 87), size, size);
+                if (mark.Text != null)
+                    Ink.Text(dc, mark.Text, new FontFamily(Fat), 13, FontWeights.Black, paint, Ink.At(a, 72), turn % 4 < 2 ? 9 : -9);
+            }
+            Ink.Text(dc, Scale.Label, new FontFamily(Fat), 9.5, FontWeights.Black, Ink.Flat("#FFE6177E"), new Point(C, 201), 0);
+        }
+
+        protected override void Update(double angle, double? position, double? figure, string text)
+        {
+            face.Fill = Ink.Flat(InRedZone(position) ? "#FFFF6A4D" : HasRedZone && position >= Scale.RedFrom - 20 ? "#FFFFA62B" : "#FFFFD91A");
+            number.Text = Figure(figure, 100) + (Scale.Tenths || !figure.HasValue ? "" : "%");
+            caption.Text = text;
+        }
+    }
+
+    // A head-up display: smoked glass, light segments and a cursor instead of a needle.
+    public class FuturisticGauge : DrawnGauge
+    {
+        const string Thin = "Segoe UI Variable Display Light, Segoe UI Light, Selawik Light, Segoe UI, Arial";
+        const string Sans = "Segoe UI Semibold, Selawik Semibold, Segoe UI, Arial";
+        const int Segments = 50;
+        const double Step = 270.0 / Segments;
+
+        static readonly Geometry[] Shapes = new Geometry[Segments], Halos = new Geometry[Segments];
+        readonly Brush[] lit = new Brush[Segments], glow = new Brush[Segments];
+        readonly RotateTransform orbit = new RotateTransform(0, C, C);
+        readonly TextBlock number, caption;
+
+        static FuturisticGauge()
+        {
+            for (int i = 0; i < Segments; i++)
+            {
+                double from = -135 + i * Step;
+                Shapes[i] = Ink.Sector(from + .7, from + Step - .7, 86, 99);
+                Halos[i] = Ink.Sector(from - .3, from + Step + .3, 83.5, 101.5);
+            }
+        }
+
+        public FuturisticGauge(DialScale scale) : base(scale)
+        {
+            for (int i = 0; i < Segments; i++)
+            {
+                double at = (double)i / (Segments - 1);
+                bool red = HasRedZone && 100.0 * i / Segments >= Scale.RedFrom - .01;
+                Color c = red ? Color.FromRgb(0xFF, 0x3B, 0x6B)
+                    : Color.FromRgb((byte)(0x7A + at * (0x8E - 0x7A)), (byte)(0x5C + at * (0xF1 - 0x5C)), 0xFF);
+                lit[i] = new SolidColorBrush(c);
+                glow[i] = new SolidColorBrush(Color.FromArgb(0x38, c.R, c.G, c.B));
+                lit[i].Freeze();
+                glow[i].Freeze();
+            }
+
+            AddFace(PaintFace);
+            Children.Add(new Following(Turn, PaintSegments));
+            Children.Add(new Painted(delegate(DrawingContext dc)
+            {
+                foreach (double start in new[] { 0.0, 120, 240 }) Ink.Arc(dc, Ink.Pen("#FF8FA8FF", 2), start, start + 46, 61);
+            }) { RenderTransform = orbit, IsHitTestVisible = false });
+            // The cursor rides outside the segments and points at the scale.
+            Children.Add(Needle("M 120,24 L 110,5 L 130,5 Z", Turn, C, C, Ink.Flat("#409CF3FF"), 0, 0));
+            Children.Add(Needle("M 120,21 L 113.5,8 L 126.5,8 Z", Turn, C, C, Ink.Flat("#FFEAFCFF"), 0, 0));
+
+            number = AddText(Thin, 46, FontWeights.Light, "#FFF1FBFF", 119);
+            caption = AddText(Sans, 9.5, FontWeights.SemiBold, "#FFB9C8FF", 196);
+        }
+
+        void PaintFace(DrawingContext dc)
+        {
+            Ink.Disc(dc, Ink.Round("#E0232C5E", 0, "#E8141A40", .6, "#F0090C24", 1), Ink.Pen("#FF4B5BB0", 1), 112);
+            foreach (double side in new[] { -1.0, 1 })
+            {
+                double middle = 180 + side * 20;
+                Ink.Arc(dc, Ink.Pen("#FF7A5CFF", 3), middle - 14, middle + 14, 107);
+            }
+            Ink.Arc(dc, Ink.Pen("#404F63C8", 1), -135, 135, 104);
+            for (int i = 0; i < Segments; i++) dc.DrawGeometry(Ink.Flat("#2E9DB2FF"), null, Shapes[i]);
+            Ink.Disc(dc, null, Ink.Pen("#505F74D8", 1), 61);
+            foreach (var mark in Scale.Marks)
+                if (mark.Text != null)
+                    Ink.Text(dc, mark.Text, new FontFamily(Sans), 10, FontWeights.SemiBold, Ink.Flat("#FFB9C8FF"), Ink.At(Ink.Angle(mark.At), 74), 0);
+            Ink.Text(dc, Scale.Label, new FontFamily(Sans), 11, FontWeights.SemiBold, Ink.Flat("#FF9CF3FF"), new Point(C, 84), 0);
+            Ink.Text(dc, FriendlyUnit, new FontFamily(Sans), 11, FontWeights.SemiBold, Ink.Flat("#FFB9C8FF"), new Point(C, 152), 0);
+        }
+
+        void PaintSegments(DrawingContext dc, double angle)
+        {
+            int count = (int)Math.Round((angle + 135) / Step);
+            for (int i = 0; i < Math.Min(Segments, count); i++)
+            {
+                dc.DrawGeometry(glow[i], null, Halos[i]);
+                dc.DrawGeometry(lit[i], null, Shapes[i]);
+            }
+        }
+
+        protected override void Update(double angle, double? position, double? figure, string text)
+        {
+            Swing(-2 * angle, orbit);
+            number.Text = Figure(figure, 100);
+            caption.Text = text;
+        }
+    }
+
+    // ---- end of the drawn styles
+
     // -------------------------------------------------------------- window
 
     public class WidgetWindow : Window
@@ -715,7 +1593,7 @@ namespace AnalogUsage
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
         readonly Settings settings = Settings.Load();
-        // Saved name, menu name.
+        // Saved name, menu name. The drawn styles follow these in the menu.
         static readonly string[,] Styles = { { "ivory", "Ivory instrument" }, { "classic", "White two-in-one" } };
         readonly Border dials = new Border { HorizontalAlignment = HorizontalAlignment.Center };
         readonly Grid stage = new Grid { HorizontalAlignment = HorizontalAlignment.Center };
@@ -797,7 +1675,9 @@ namespace AnalogUsage
 
         void BuildDials()
         {
-            if (settings.Style == "classic") instrument = new ClassicGauge();
+            DrawnPair drawn = DrawnPair.Create(settings.Style);
+            if (drawn != null) instrument = drawn;
+            else if (settings.Style == "classic") instrument = new ClassicGauge();
             else instrument = new IvoryPair();
             var dial = (FrameworkElement)instrument;
             dials.Child = dial;
@@ -951,10 +1831,13 @@ namespace AnalogUsage
             menu.Items.Add(Item("Open usage page", delegate { Open("https://claude.ai/settings/usage"); }));
 
             var style = new MenuItem { Header = "Style" };
-            for (int i = 0; i < Styles.GetLength(0); i++)
+            var styles = new List<string[]>();
+            foreach (var list in new[] { Styles, DrawnGauge.Names })
+                for (int i = 0; i < list.GetLength(0); i++) styles.Add(new[] { list[i, 0], list[i, 1] });
+            foreach (string[] each in styles)
             {
-                string name = Styles[i, 0];
-                var choice = Item(Styles[i, 1], delegate
+                string name = each[0];
+                var choice = Item(each[1], delegate
                 {
                     settings.Style = name;
                     settings.Save();

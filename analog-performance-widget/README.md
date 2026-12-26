@@ -10,6 +10,12 @@ Ivory instrument:
 
 ![Ivory processor, memory and network gauges](docs/preview-ivory.png)
 
+Steampunk, dieselpunk, industrial, modern, funky and futuristic. The steampunk cogs turn with the needle, and the funky face watches it:
+
+![Processor, memory and network gauges in the six other styles](docs/preview-more-styles.png)
+
+Right-click a gauge and choose Style to change it. The previews show sample readings.
+
 ## Install
 
 Download this repository (Code, then Download ZIP), extract it and double-click `install.cmd` in this folder. It builds the app with the compiler that ships with Windows and starts it.
