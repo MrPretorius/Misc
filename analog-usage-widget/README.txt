@@ -15,6 +15,8 @@ SETUP
    Properties, Unblock, then extract it again.
 
 USE
+To resize, point at the gauge and drag the round grip that appears on its
+lower-right rim, or hold Ctrl and turn the mouse wheel.
 Drag to move. Right-click for refresh, style, size, keep above other windows,
 start with Windows, and exit. Readings refresh every 5 minutes.
 To see the dials move without Claude Code, exit the widget and run:

@@ -200,6 +200,7 @@ namespace AnalogUsage
 
     public class Settings
     {
+        public const double MinScale = 0.5, MaxScale = 2.5;
         public double Left = double.NaN, Top = double.NaN, Scale = 1.0;
         public bool OnTop;
         public string ClaudePath = "", Style = "ivory";
@@ -207,6 +208,8 @@ namespace AnalogUsage
         public static readonly string Folder =
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AnalogUsage");
         static readonly string FilePath = Path.Combine(Folder, "settings.ini");
+
+        public static double ClampScale(double scale) { return Math.Max(MinScale, Math.Min(MaxScale, scale)); }
 
         public static Settings Load()
         {
@@ -222,7 +225,7 @@ namespace AnalogUsage
                     bool number = double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out n);
                     if (key == "left" && number) s.Left = n;
                     else if (key == "top" && number) s.Top = n;
-                    else if (key == "scale" && number) s.Scale = Math.Max(0.5, Math.Min(2.5, n));
+                    else if (key == "scale" && number) s.Scale = ClampScale(n);
                     else if (key == "ontop") s.OnTop = value == "1";
                     else if (key == "style") s.Style = value;
                     else if (key == "claude") s.ClaudePath = value;
@@ -715,6 +718,8 @@ namespace AnalogUsage
         // Saved name, menu name.
         static readonly string[,] Styles = { { "ivory", "Ivory instrument" }, { "classic", "White two-in-one" } };
         readonly Border dials = new Border { HorizontalAlignment = HorizontalAlignment.Center };
+        readonly Grid stage = new Grid { HorizontalAlignment = HorizontalAlignment.Center };
+        readonly FrameworkElement grip = BuildGrip();
         IInstrument instrument;
         readonly ScaleTransform zoom = new ScaleTransform(1, 1);
         readonly TextBlock plateText;
@@ -757,13 +762,16 @@ namespace AnalogUsage
                 Visibility = Visibility.Hidden
             };
 
+            stage.Children.Add(dials);
+            stage.Children.Add(grip);
+            WireResizing();
             BuildDials();
             var root = new StackPanel { LayoutTransform = zoom };
-            root.Children.Add(dials);
+            root.Children.Add(stage);
             // The plate has its own reserved strip, so the window never changes size when a message appears.
             root.Children.Add(new Grid { Height = 74, Children = { plate } });
             Content = root;
-            zoom.ScaleX = zoom.ScaleY = settings.Scale;
+            SetScale(settings.Scale);
             ContextMenu = BuildMenu();
 
             MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
@@ -791,8 +799,80 @@ namespace AnalogUsage
         {
             if (settings.Style == "classic") instrument = new ClassicGauge();
             else instrument = new IvoryPair();
-            dials.Child = (UIElement)instrument;
+            var dial = (FrameworkElement)instrument;
+            dials.Child = dial;
+
+            // The grip sits on the rim at the lower right of the (rightmost) round gauge.
+            dials.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double inset = dials.DesiredSize.Height * 0.1464 - grip.Width / 2;
+            grip.Margin = new Thickness(0, 0, inset, inset);
             Draw();
+        }
+
+        // ---- resizing
+
+        static FrameworkElement BuildGrip()
+        {
+            var marks = new System.Windows.Shapes.Path
+            {
+                Data = Geometry.Parse("M 6,16 L 16,6 M 10,17 L 17,10"),
+                Stroke = new SolidColorBrush(Color.FromRgb(0xF3, 0xEC, 0xD9)), StrokeThickness = 1.6
+            };
+            return new Border
+            {
+                Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Child = marks,
+                Background = new SolidColorBrush(Color.FromArgb(0xD8, 0x24, 0x20, 0x1B)),
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom,
+                Cursor = Cursors.SizeNWSE, Opacity = 0, ToolTip = "Drag to resize"
+            };
+        }
+
+        void SetScale(double scale)
+        {
+            settings.Scale = zoom.ScaleX = zoom.ScaleY = Settings.ClampScale(scale);
+        }
+
+        // Drag the grip, or hold Ctrl and turn the wheel. The top left corner stays where it is.
+        void WireResizing()
+        {
+            Point corner = new Point();
+            double startReach = 0, startScale = 1;
+
+            stage.MouseEnter += delegate { grip.Opacity = 1; };
+            stage.MouseLeave += delegate { if (!grip.IsMouseCaptured) grip.Opacity = 0; };
+
+            grip.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
+            {
+                e.Handled = true;                      // otherwise the window would move
+                corner = PointToScreen(new Point(0, 0));
+                startReach = Reach(corner, e);
+                startScale = settings.Scale;
+                if (startReach > 0) grip.CaptureMouse();
+            };
+            grip.MouseMove += delegate(object sender, MouseEventArgs e)
+            {
+                if (grip.IsMouseCaptured) SetScale(startScale * Reach(corner, e) / startReach);
+            };
+            grip.MouseLeftButtonUp += delegate { grip.ReleaseMouseCapture(); };
+            grip.LostMouseCapture += delegate
+            {
+                settings.Save();
+                if (!stage.IsMouseOver) grip.Opacity = 0;
+            };
+            stage.MouseWheel += delegate(object sender, MouseWheelEventArgs e)
+            {
+                // Asked from Windows directly, because the widget usually does not have the keyboard focus.
+                if (Native.GetAsyncKeyState(Native.VK_CONTROL) >= 0) return;
+                SetScale(settings.Scale * (e.Delta > 0 ? 1.05 : 1 / 1.05));
+                settings.Save();
+            };
+        }
+
+        // How far the mouse is from the window's top left corner, along the diagonal, in screen pixels.
+        double Reach(Point corner, MouseEventArgs e)
+        {
+            Point at = PointToScreen(e.GetPosition(this));
+            return (at.X - corner.X) + (at.Y - corner.Y);
         }
 
         // ---- refresh
@@ -886,12 +966,12 @@ namespace AnalogUsage
             menu.Items.Add(style);
 
             var size = new MenuItem { Header = "Size" };
-            foreach (double value in new[] { 0.7, 0.85, 1.0, 1.25, 1.5 })
+            foreach (double value in new[] { 0.7, 0.85, 1.0, 1.25, 1.5, 2.0 })
             {
                 double scale = value;
                 var choice = Item(scale.ToString("P0", CultureInfo.InvariantCulture), delegate
                 {
-                    settings.Scale = zoom.ScaleX = zoom.ScaleY = scale;
+                    SetScale(scale);
                     settings.Save();
                 });
                 choice.Tag = scale;
@@ -1028,7 +1108,7 @@ namespace AnalogUsage
 
     static class Native
     {
-        public const int GWL_EXSTYLE = -20, WS_EX_TOOLWINDOW = 0x80, WM_WINDOWPOSCHANGING = 0x46;
+        public const int GWL_EXSTYLE = -20, WS_EX_TOOLWINDOW = 0x80, WM_WINDOWPOSCHANGING = 0x46, VK_CONTROL = 0x11;
         public const uint SWP_NOSIZE = 1, SWP_NOMOVE = 2, SWP_NOZORDER = 4, SWP_NOACTIVATE = 0x10, EVENT_SYSTEM_FOREGROUND = 3;
         public static readonly IntPtr HWND_BOTTOM = new IntPtr(1), HWND_TOPMOST = new IntPtr(-1), HWND_NOTOPMOST = new IntPtr(-2);
 
@@ -1042,6 +1122,7 @@ namespace AnalogUsage
         [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hwnd, StringBuilder name, int max);
         [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr module, WinEventProc proc, uint process, uint thread, uint flags);
+        [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
         [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr hook);
     }
 
