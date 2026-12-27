@@ -19,6 +19,9 @@ echo Building the gauges...
   "%~dp0AnalogPerformance.cs"
 if errorlevel 1 goto fail
 
+rem The source is kept beside the program, so that the widget manager can tell which version it is.
+copy /y "%~dp0AnalogPerformance.cs" "%DEST%\" >nul
+
 start "" "%DEST%\AnalogPerformance.exe"
 echo Done. The gauges are at the right of your desktop. Right-click them for options.
 pause

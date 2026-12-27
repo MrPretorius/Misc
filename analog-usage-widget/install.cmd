@@ -19,6 +19,9 @@ echo Building the gauges...
   /r:"%FW%\System.Web.Extensions.dll" "%~dp0AnalogUsage.cs"
 if errorlevel 1 goto fail
 
+rem The source is kept beside the program, so that the widget manager can tell which version it is.
+copy /y "%~dp0AnalogUsage.cs" "%DEST%\" >nul
+
 start "" "%DEST%\AnalogUsage.exe"
 echo Done. The gauges are at the top right of your desktop. Right-click them for options.
 pause

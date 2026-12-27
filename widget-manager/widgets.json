@@ -1,0 +1,25 @@
+{
+  "widgets": [
+    {
+      "id": "AnalogPerformance",
+      "name": "PC performance gauges",
+      "about": "Processor, memory and network",
+      "source": "analog-performance-widget/AnalogPerformance.cs",
+      "references": ["PresentationCore", "PresentationFramework", "WindowsBase", "System.Xaml"]
+    },
+    {
+      "id": "AnalogUsage",
+      "name": "Claude usage gauges",
+      "about": "Session and weekly limits",
+      "source": "analog-usage-widget/AnalogUsage.cs",
+      "references": ["PresentationCore", "PresentationFramework", "WindowsBase", "System.Xaml", "System.Web.Extensions"]
+    },
+    {
+      "id": "WidgetManager",
+      "name": "Widget manager",
+      "about": "This panel",
+      "source": "widget-manager/WidgetManager.cs",
+      "references": ["PresentationCore", "PresentationFramework", "WindowsBase", "System.Xaml", "System.Web.Extensions"]
+    }
+  ]
+}
