@@ -15,6 +15,14 @@
       "references": ["PresentationCore", "PresentationFramework", "WindowsBase", "System.Xaml", "System.Web.Extensions"]
     },
     {
+      "id": "DesktopShimeji",
+      "name": "Shimeji characters",
+      "about": "They walk, climb and talk",
+      "source": "desktop-shimeji/DesktopShimeji.cs",
+      "references": ["PresentationCore", "PresentationFramework", "WindowsBase", "System.Xaml", "System.Web.Extensions"],
+      "panel": { "name": "Characters", "argument": "--characters" }
+    },
+    {
       "id": "WidgetManager",
       "name": "Widget manager",
       "about": "This panel",

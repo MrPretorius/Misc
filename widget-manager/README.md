@@ -19,3 +19,5 @@ Whatever is on `main` is what people get when they press Update, so merge there 
 ## Add a widget
 
 Add an entry to [widgets.json](widgets.json). `id` is the name of the program, of its folder under `%LOCALAPPDATA%` and of its start-up entry. `source` is one C# 5 file. `references` can be PresentationCore, PresentationFramework, WindowsBase, System.Xaml and System.Web.Extensions.
+
+Optional: `panel`, with a `name` and an `argument` such as `--characters`. The manager then shows a button that starts the program with that argument, to open a window of its own.

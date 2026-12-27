@@ -15,9 +15,10 @@ USE
 Open it with the Widget Manager icon on the desktop or in the Start menu.
 Closing the window does not stop the widgets.
 The switch starts and stops a widget.
+Characters, on the Shimeji line, loads characters and links them to an AI.
 More shows what an update brings, start with Windows, and remove.
 More, on the Widget manager line, also has keep above other windows.
-Style and size of the gauges stay in their own right-click menu.
+Style and size of the widgets stay in their own right-click menu.
 
 LAMPS
 Green:  running.

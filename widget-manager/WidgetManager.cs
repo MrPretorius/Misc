@@ -58,6 +58,7 @@ namespace WidgetManager
     public class WidgetInfo
     {
         public string Id, Name, About, Source;
+        public string Panel, PanelArgument;                  // a window of the widget's own that the manager can open, or null
         public string[] References;
 
         public bool IsManager { get { return Id == "WidgetManager"; } }
@@ -81,6 +82,7 @@ namespace WidgetManager
         // Names become paths, a registry value and compiler arguments, so only plain ones are accepted.
         static readonly Regex GoodId = new Regex(@"\A[A-Za-z][A-Za-z0-9]{0,40}\z");
         static readonly Regex GoodSource = new Regex(@"\A[A-Za-z0-9-]+/[A-Za-z0-9]+\.cs\z");
+        static readonly Regex GoodPanel = new Regex(@"\A[A-Za-z ]{1,24}\z"), GoodArgument = new Regex(@"\A--[a-z]{1,24}\z");
         static readonly string[] KnownReferences =
             { "PresentationCore", "PresentationFramework", "WindowsBase", "System.Xaml", "System.Web.Extensions" };
 
@@ -100,6 +102,14 @@ namespace WidgetManager
                     if (!GoodId.IsMatch(info.Id) || !GoodSource.IsMatch(info.Source) ||
                         info.References.Except(KnownReferences).Any() || found.Exists(f => f.Id == info.Id))
                         throw new Problem("The list of widgets has an entry that is not allowed.");
+                    if (each.ContainsKey("panel"))
+                    {
+                        var panel = (IDictionary<string, object>)each["panel"];
+                        info.Panel = (string)panel["name"];
+                        info.PanelArgument = (string)panel["argument"];
+                        if (!GoodPanel.IsMatch(info.Panel) || !GoodArgument.IsMatch(info.PanelArgument))
+                            throw new Problem("The list of widgets has an entry that is not allowed.");
+                    }
                     found.Add(info);
                 }
             }
@@ -294,9 +304,12 @@ namespace WidgetManager
 
         // ---- actions
 
-        public void Start()
+        public void Start() { Start(""); }
+
+        // A widget that already runs passes the argument on to the one that runs.
+        public void Start(string argument)
         {
-            try { Process.Start(new ProcessStartInfo(Info.Program) { UseShellExecute = false, WorkingDirectory = Info.Folder }).Dispose(); }
+            try { Process.Start(new ProcessStartInfo(Info.Program, argument) { UseShellExecute = false, WorkingDirectory = Info.Folder }).Dispose(); }
             catch (System.ComponentModel.Win32Exception e) { throw new Problem("Windows did not start it: " + e.Message); }
         }
 
@@ -651,6 +664,15 @@ namespace WidgetManager
                 DockPanel.SetDock(lever, Dock.Right);
                 line.Children.Add(lever);
             }
+            if (widget.Installed && widget.Info.Panel != null)
+            {
+                Button panel = Look.Button(widget.Info.Panel, false, delegate { Do(widget, "Panel"); });
+                AutomationProperties.SetName(panel, widget.Info.Panel + " of " + widget.Info.Name);
+                panel.IsEnabled = !busy;
+                panel.Margin = new Thickness(8, 0, 0, 0);
+                DockPanel.SetDock(panel, Dock.Right);
+                line.Children.Add(panel);
+            }
             if (widget.UpdateOffered || (!widget.Installed && widget.Latest != null))
             {
                 Button get = Look.Button(widget.Installed ? "Update" : "Install", true, delegate { Do(widget, "Update"); });
@@ -728,7 +750,7 @@ namespace WidgetManager
                         settings.OnTop = Topmost = on;
                         settings.Save();
                     }));
-                else say("For style and size, right-click the gauge itself.");
+                else say("For style and size, right-click the widget itself.");
             }
 
             var buttons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
@@ -795,6 +817,7 @@ namespace WidgetManager
                         await Task.Run(delegate
                         {
                             if (action == "Start") widget.Start();
+                            else if (action == "Panel") widget.Start(widget.Info.PanelArgument);
                             else if (action == "Stop") widget.Stop();
                             else if (action == "Remove") widget.Remove();
                             else widget.SetStartup(action == "StartupOn");
