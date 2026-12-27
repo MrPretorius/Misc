@@ -1,6 +1,6 @@
 WIDGET MANAGER (Windows 11)
 
-A panel on the desktop that starts, stops, installs, updates and removes the
+A window that starts, stops, installs, updates and removes the
 widgets in github.com/MrPretorius/Misc. It updates itself the same way.
 
 SETUP
@@ -12,12 +12,11 @@ Properties, Unblock, then extract it again.
 If Smart App Control is on, Windows may block a program you built yourself.
 
 USE
-Drag the panel to move it. Hold Ctrl and turn the mouse wheel to resize it.
-The lever starts and stops a widget.
+Open it with the Widget Manager icon on the desktop or in the Start menu.
+Closing the window does not stop the widgets.
+The switch starts and stops a widget.
 More shows what an update brings, start with Windows, and remove.
-More, on the Widget manager line, also has keep above other windows and close.
-Closed it, or lost it behind windows? Double-click the Widget Manager icon on
-the desktop (also in the Start menu): it comes to the front for ten seconds.
+More, on the Widget manager line, also has keep above other windows.
 Style and size of the gauges stay in their own right-click menu.
 
 LAMPS
@@ -27,8 +26,8 @@ Amber:  an update is waiting.
 
 UPDATES
 The manager compares each installed widget with the main branch on GitHub:
-when it starts, every 6 hours, and when you press Check now. Nothing is
-installed until you press Update or Install.
+when it opens, every 6 hours while it is open, and when you press Check now.
+Nothing is installed until you press Update or Install.
 An update is built first. Only then is the widget stopped and replaced. If the
 new version cannot be built or does not stay running, the old one stays.
 Places, sizes and styles are kept, also when you remove a widget.
@@ -46,7 +45,7 @@ uses one for each widget.
 ADDING A WIDGET
 Add an entry to widgets.json on the main branch: id (also the name of the
 program and its folder), name, about, source and the libraries it is built
-with. It then shows in the panel as Not installed.
+with. It then shows in the window as Not installed.
 
 SOURCES
 List of changes: https://docs.github.com/en/rest/commits/commits#list-commits

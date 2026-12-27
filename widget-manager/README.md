@@ -1,12 +1,12 @@
 # Widget manager
 
-A Windows 11 desktop panel that starts, stops, installs, updates and removes the widgets in this repository, itself included.
+A Windows 11 app that starts, stops, installs, updates and removes the widgets in this repository, itself included.
 
-![The panel, with an example of an update waiting](docs/preview.png)
+![The window, with an example of an update waiting](docs/preview.png)
 
 ## Install
 
-Download this repository (Code, then Download ZIP), extract it and double-click `install.cmd` in this folder. It builds the program with the compiler that ships with Windows and starts it. The other widgets can then be installed from the panel.
+Download this repository (Code, then Download ZIP), extract it and double-click `install.cmd` in this folder. It builds the program with the compiler that ships with Windows and starts it. The other widgets can then be installed from its window.
 
 [README.txt](README.txt) covers daily use, updates and removal.
 

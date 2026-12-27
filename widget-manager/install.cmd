@@ -24,11 +24,11 @@ copy /y "%~dp0WidgetManager.cs" "%DEST%\" >nul
 copy /y "%~dp0widgets.json" "%DEST%\" >nul
 copy /y "%~dp0WidgetManager.ico" "%DEST%\" >nul
 
-rem An icon on the desktop and in the Start menu, to open the panel or bring it to the front.
+rem An icon on the desktop and in the Start menu, to open the manager.
 powershell -NoProfile -Command "$d = $env:LOCALAPPDATA + '\WidgetManager\'; foreach ($p in 'Desktop', 'Programs') { $s = (New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath($p) + '\Widget Manager.lnk'); $s.TargetPath = $d + 'WidgetManager.exe'; $s.WorkingDirectory = $d; $s.IconLocation = $d + 'WidgetManager.ico'; $s.Save() }"
 
 start "" "%DEST%\WidgetManager.exe"
-echo Done. The widget manager is on your desktop. Its icon, Widget Manager, is there and in the Start menu.
+echo Done. The widget manager is open. Its icon is on your desktop and in the Start menu.
 pause
 exit /b 0
 

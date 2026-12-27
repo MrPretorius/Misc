@@ -1,4 +1,4 @@
-// Widget manager for the Windows 11 desktop: starts, stops, installs, updates and removes
+// Widget manager for Windows 11, in a window of its own: starts, stops, installs, updates and removes
 // the widgets in github.com/MrPretorius/Misc, itself included.
 // One file, C# 5, WPF. install.cmd builds it with the compiler that ships with Windows.
 //
@@ -36,10 +36,9 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
-using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -396,9 +395,8 @@ namespace WidgetManager
 
     public class Settings
     {
-        public const double MinScale = 0.7, MaxScale = 2;
-        public double Left = double.NaN, Top = double.NaN, Scale = 1;
-        public bool OnTop;
+        public double Left = double.NaN, Top = double.NaN, Width = 500, Height = 500;
+        public bool OnTop, Maximized;
         static readonly string FilePath = Path.Combine(Places.Folder, "settings.ini");
 
         public static Settings Load()
@@ -415,7 +413,9 @@ namespace WidgetManager
                     bool number = double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out n);
                     if (key == "left" && number) s.Left = n;
                     else if (key == "top" && number) s.Top = n;
-                    else if (key == "scale" && number) s.Scale = Math.Max(MinScale, Math.Min(MaxScale, n));
+                    else if (key == "width" && number) s.Width = n;
+                    else if (key == "height" && number) s.Height = n;
+                    else if (key == "maximized") s.Maximized = value == "1";
                     else if (key == "ontop") s.OnTop = value == "1";
                 }
             }
@@ -433,7 +433,9 @@ namespace WidgetManager
                 {
                     "left=" + Left.ToString(CultureInfo.InvariantCulture),
                     "top=" + Top.ToString(CultureInfo.InvariantCulture),
-                    "scale=" + Scale.ToString(CultureInfo.InvariantCulture),
+                    "width=" + Width.ToString(CultureInfo.InvariantCulture),
+                    "height=" + Height.ToString(CultureInfo.InvariantCulture),
+                    "maximized=" + (Maximized ? "1" : "0"),
                     "ontop=" + (OnTop ? "1" : "0")
                 });
             }
@@ -446,9 +448,10 @@ namespace WidgetManager
 
     static class Look
     {
-        public static readonly Brush Ink = Flat(0x24, 0x20, 0x1B), Faded = Flat(0x5A, 0x53, 0x46), Red = Flat(0xB3, 0x26, 0x1E),
-            Green = Flat(0x2F, 0x9E, 0x4F), Amber = Flat(0xE0, 0x8A, 0x00), Unlit = Flat(0x8F, 0x8A, 0x7E), Line = Flat(0xC9, 0xBF, 0xA6);
-        public static readonly FontFamily Plate = new FontFamily("Bahnschrift, DIN Alternate, Segoe UI, Arial"), Body = new FontFamily("Segoe UI, Arial");
+        public static readonly Brush Ink = Flat(0x1B, 0x1B, 0x1B), Faded = Flat(0x5D, 0x5D, 0x5D), Red = Flat(0xB3, 0x26, 0x1E),
+            Green = Flat(0x2F, 0x9E, 0x4F), Amber = Flat(0xE0, 0x8A, 0x00), Unlit = Flat(0x8A, 0x8A, 0x8A), Line = Flat(0xE0, 0xE0, 0xE0),
+            Edge = Flat(0xBD, 0xBD, 0xBD), Ground = Flat(0xF3, 0xF3, 0xF3), Accent = Flat(0x00, 0x5F, 0xB8);
+        static readonly FontFamily Body = new FontFamily("Segoe UI Variable Text, Segoe UI, Arial");
 
         static Brush Flat(byte r, byte g, byte b)
         {
@@ -457,20 +460,11 @@ namespace WidgetManager
             return brush;
         }
 
-        public static Brush Down(params string[] colours)
-        {
-            var brush = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-            for (int i = 0; i < colours.Length; i++)
-                brush.GradientStops.Add(new GradientStop((Color)ColorConverter.ConvertFromString(colours[i]), i / (double)(colours.Length - 1)));
-            brush.Freeze();
-            return brush;
-        }
-
         const string Xmlns = "xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'";
 
         static readonly ControlTemplate Key = (ControlTemplate)XamlReader.Parse(
             "<ControlTemplate " + Xmlns + " TargetType='Button'>" +
-            "<Border x:Name='face' CornerRadius='3' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' Padding='{TemplateBinding Padding}'>" +
+            "<Border x:Name='face' CornerRadius='4' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1' Padding='{TemplateBinding Padding}'>" +
             "<ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/></Border>" +
             "<ControlTemplate.Triggers>" +
             "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='face' Property='Opacity' Value='0.8'/></Trigger>" +
@@ -482,10 +476,10 @@ namespace WidgetManager
         static readonly ControlTemplate Lever = (ControlTemplate)XamlReader.Parse(
             "<ControlTemplate " + Xmlns + " TargetType='ToggleButton'>" +
             "<Grid Width='44' Height='22' Background='Transparent'>" +
-            "<Border x:Name='slot' CornerRadius='11' Background='#FF8F8A7E' BorderBrush='#FF5A5346' BorderThickness='1'/>" +
-            "<Border x:Name='knob' Width='16' Height='16' CornerRadius='8' HorizontalAlignment='Left' Margin='3,0,3,0' Background='#FFFFFDF6' BorderBrush='#FF5A5346' BorderThickness='1'/></Grid>" +
+            "<Border x:Name='slot' CornerRadius='11' Background='#FF8A8A8A' BorderBrush='#FF8A8A8A' BorderThickness='1'/>" +
+            "<Border x:Name='knob' Width='16' Height='16' CornerRadius='8' HorizontalAlignment='Left' Margin='3,0,3,0' Background='White'/></Grid>" +
             "<ControlTemplate.Triggers>" +
-            "<Trigger Property='IsChecked' Value='True'><Setter TargetName='slot' Property='Background' Value='#FF2F9E4F'/><Setter TargetName='knob' Property='HorizontalAlignment' Value='Right'/></Trigger>" +
+            "<Trigger Property='IsChecked' Value='True'><Setter TargetName='slot' Property='Background' Value='#FF005FB8'/><Setter TargetName='slot' Property='BorderBrush' Value='#FF005FB8'/><Setter TargetName='knob' Property='HorizontalAlignment' Value='Right'/></Trigger>" +
             "<Trigger Property='IsMouseOver' Value='True'><Setter TargetName='slot' Property='Opacity' Value='0.8'/></Trigger>" +
             "<Trigger Property='IsEnabled' Value='False'><Setter TargetName='slot' Property='Opacity' Value='0.4'/></Trigger>" +
             "</ControlTemplate.Triggers></ControlTemplate>");
@@ -495,15 +489,14 @@ namespace WidgetManager
             return new TextBlock { Text = text, FontSize = size, Foreground = colour, FontFamily = Body, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
         }
 
-        // Nothing here takes the keyboard focus: that would bring the panel in front of the program in use.
         public static Button Button(string text, bool strong, Action action)
         {
-            var label = Text(text, 12, strong ? Flat(0xFF, 0xFD, 0xF6) : Ink);
+            var label = Text(text, 12, strong ? Brushes.White : Ink);
             label.FontWeight = FontWeights.SemiBold;
             var button = new Button
             {
-                Template = Key, Content = label, Focusable = false, Padding = new Thickness(10, 3, 10, 4), Margin = new Thickness(0, 0, 6, 0),
-                Background = strong ? Ink : Brushes.Transparent, BorderBrush = strong ? Ink : Unlit, Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center
+                Template = Key, Content = label, Padding = new Thickness(10, 3, 10, 4), Margin = new Thickness(0, 0, 6, 0),
+                Background = strong ? Accent : Brushes.White, BorderBrush = strong ? Accent : Edge, Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center
             };
             AutomationProperties.SetName(button, text);
             button.Click += delegate { action(); };
@@ -512,22 +505,32 @@ namespace WidgetManager
 
         public static ToggleButton Switch(string name, bool on, Action<bool> action)
         {
-            var lever = new ToggleButton { Template = Lever, IsChecked = on, Focusable = false, Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center };
+            var lever = new ToggleButton { Template = Lever, IsChecked = on, Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Center };
             AutomationProperties.SetName(lever, name);
             lever.Click += delegate { action(lever.IsChecked == true); };
             return lever;
         }
 
-        public static FrameworkElement Screw(double turn)
+        // The picture in the title bar and on the taskbar: the same as WidgetManager.ico. Drawn here, because an update brings only this file.
+        public static ImageSource Icon()
         {
-            var screw = new Grid { Width = 11, Height = 11, VerticalAlignment = VerticalAlignment.Center };
-            screw.Children.Add(new Ellipse { Fill = Down("#FFF7F5EE", "#FF9B9689"), Stroke = Unlit, StrokeThickness = 1 });
-            screw.Children.Add(new Rectangle
+            var picture = new DrawingVisual();
+            using (DrawingContext dc = picture.RenderOpen())
             {
-                Width = 8, Height = 1.4, Fill = Faded, RenderTransformOrigin = new Point(.5, .5), RenderTransform = new RotateTransform(turn),
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-            });
-            return screw;
+                dc.DrawRoundedRectangle(Flat(0x5A, 0x53, 0x46), null, new Rect(3, 5, 58, 54), 9, 9);
+                dc.DrawRoundedRectangle(Flat(0xC9, 0xC3, 0xB5), null, new Rect(5, 7, 54, 50), 7, 7);
+                dc.DrawRoundedRectangle(Flat(0xF5, 0xEF, 0xDF), null, new Rect(8, 10, 48, 44), 5, 5);
+                for (int i = 0; i < 2; i++)
+                {
+                    double y = 14 + 20 * i;
+                    dc.DrawRoundedRectangle(i == 0 ? Green : Unlit, new Pen(Faded, 1.5), new Rect(13, y, 38, 16), 8, 8);
+                    dc.DrawEllipse(Brushes.White, new Pen(Faded, 1.2), new Point(i == 0 ? 42 : 22, y + 8), 6, 6);
+                }
+            }
+            var image = new RenderTargetBitmap(256, 256, 384, 384, PixelFormats.Pbgra32);      // 64 units at four times their size
+            image.Render(picture);
+            image.Freeze();
+            return image;
         }
     }
 
@@ -538,12 +541,10 @@ namespace WidgetManager
         static readonly TimeSpan CheckEvery = TimeSpan.FromHours(6), RetryAfter = TimeSpan.FromMinutes(10);
 
         readonly Settings settings = Settings.Load();
-        readonly ScaleTransform zoom = new ScaleTransform(1, 1);
         readonly StackPanel rows = new StackPanel();
         readonly ScrollViewer scroller = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
-        readonly DockPanel footer = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+        readonly DockPanel footer = new DockPanel { Margin = new Thickness(16, 10, 16, 12) };
         readonly DispatcherTimer lookTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
-        readonly DispatcherTimer lowerTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
 
         List<Widget> widgets = new List<Widget>();
         string open;                          // the id of the widget whose details are shown
@@ -552,86 +553,42 @@ namespace WidgetManager
         DateTime lastCheck = DateTime.MinValue, nextCheck = DateTime.MinValue;
         string checkFailure;
 
-        IntPtr handle, hook;
-        Native.WinEventProc hookProc;         // kept in a field so it is not garbage collected
-        bool desktopShown, called;
-
         public ManagerWindow()
         {
             Title = "Widget manager";
-            WindowStyle = WindowStyle.None;
-            AllowsTransparency = true;
-            Background = Brushes.Transparent;
-            ResizeMode = ResizeMode.NoResize;
-            ShowInTaskbar = false;
-            ShowActivated = false;
-            Focusable = false;
-            SizeToContent = SizeToContent.WidthAndHeight;
+            Icon = Look.Icon();
+            Background = Look.Ground;
             UseLayoutRounding = true;
-            Content = BuildPanel();
-            zoom.ScaleX = zoom.ScaleY = settings.Scale;
+            Topmost = settings.OnTop;
+            MinWidth = 440;
+            MinHeight = 240;
+            Content = BuildContent();
 
             LoadCatalogue();
             Draw();
 
-            SourceInitialized += OnSourceReady;
-            SizeChanged += delegate { if (IsLoaded) KeepOnScreen(); };
+            Place();
+            Closing += delegate { SavePlace(); };
             Loaded += delegate
             {
-                if (double.IsNaN(settings.Left) || double.IsNaN(settings.Top)) FirstPlace();
-                KeepOnScreen();
                 lookTimer.Tick += delegate { Tick(); };
                 lookTimer.Start();
                 CheckForUpdates();
             };
-            lowerTimer.Tick += delegate
-            {
-                if (IsMouseOver) return;
-                lowerTimer.Stop();
-                called = false;
-                ApplyLayer();
-            };
-            Closed += delegate { if (hook != IntPtr.Zero) Native.UnhookWinEvent(hook); };
         }
 
-        // ---- the panel
+        // ---- the contents
 
-        FrameworkElement BuildPanel()
+        FrameworkElement BuildContent()
         {
-            var title = new TextBlock
-            {
-                Text = "WIDGET MANAGER", FontFamily = Look.Plate, FontSize = 15, FontWeight = FontWeights.SemiBold, Foreground = Look.Ink,
-                HorizontalAlignment = HorizontalAlignment.Center
-            };
-            var header = new DockPanel { Margin = new Thickness(0, 0, 0, 8) };
-            FrameworkElement left = Look.Screw(35), right = Look.Screw(-20);
-            DockPanel.SetDock(left, Dock.Left);
-            DockPanel.SetDock(right, Dock.Right);
-            header.Children.Add(left);
-            header.Children.Add(right);
-            header.Children.Add(title);
-
-            var body = new DockPanel();
-            DockPanel.SetDock(header, Dock.Top);
-            DockPanel.SetDock(footer, Dock.Bottom);
+            var bar = new Border { Child = footer, BorderBrush = Look.Line, BorderThickness = new Thickness(0, 1, 0, 0) };
+            var content = new DockPanel();
+            DockPanel.SetDock(bar, Dock.Bottom);
+            rows.Margin = new Thickness(16, 16, 16, 8);
             scroller.Content = rows;
-            scroller.MaxHeight = Math.Max(200, SystemParameters.WorkArea.Height / settings.Scale - 130);
-            body.Children.Add(header);
-            body.Children.Add(footer);
-            body.Children.Add(scroller);
-
-            var plate = new Border
-            {
-                Width = 440, Padding = new Thickness(14, 10, 14, 12), CornerRadius = new CornerRadius(8), Child = body,
-                Background = Look.Down("#FFF8F3E6", "#FFE9E1CC"), BorderBrush = Look.Down("#FFF7F5EE", "#FF8F8A7E", "#FFD8D3C6"), BorderThickness = new Thickness(5)
-            };
-            // The shadow is a sibling, so that the text above it stays sharp.
-            var shadow = new Border { CornerRadius = new CornerRadius(8), Background = Look.Unlit, Effect = new DropShadowEffect { BlurRadius = 10, ShadowDepth = 3, Direction = 270, Opacity = .45 } };
-            var root = new Grid { Margin = new Thickness(10, 7, 10, 13), LayoutTransform = zoom };
-            root.Children.Add(shadow);
-            root.Children.Add(plate);
-            WireMoving(plate);
-            return root;
+            content.Children.Add(bar);
+            content.Children.Add(scroller);
+            return content;
         }
 
         void Draw()
@@ -711,7 +668,6 @@ namespace WidgetManager
             words.Children.Add(Look.Text(widget.Step ?? Status(widget), 12, Look.Faded));
             line.Children.Add(words);
 
-            row.Children.Add(new Border { Height = 1, Background = Look.Line });
             row.Children.Add(line);
             if (widget.Failure != null)
             {
@@ -720,7 +676,11 @@ namespace WidgetManager
                 row.Children.Add(failure);
             }
             if (showing) row.Children.Add(Details(widget));
-            return row;
+            return new Border
+            {
+                Child = row, Padding = new Thickness(14, 2, 14, 2), Margin = new Thickness(0, 0, 0, 8), CornerRadius = new CornerRadius(6),
+                Background = Brushes.White, BorderBrush = Look.Line, BorderThickness = new Thickness(1)
+            };
         }
 
         static string Status(Widget widget)
@@ -765,9 +725,8 @@ namespace WidgetManager
                 if (widget.Info.IsManager)
                     details.Children.Add(Setting("Keep above other windows", settings.OnTop, on =>
                     {
-                        settings.OnTop = on;
+                        settings.OnTop = Topmost = on;
                         settings.Save();
-                        ApplyLayer();
                     }));
                 else say("For style and size, right-click the gauge itself.");
             }
@@ -785,8 +744,7 @@ namespace WidgetManager
                     buttons.Children.Add(Look.Button("Replace with GitHub's", false, delegate { Do(widget, "Update"); }));
                 if (widget.Version != Version.NotPublished)
                     buttons.Children.Add(Look.Button("On GitHub", false, delegate { Browse(GitHub.Page + "/tree/main/" + widget.Info.Source.Split('/')[0]); }));
-                if (widget.Info.IsManager) buttons.Children.Add(Look.Button("Close manager", false, Close));
-                else if (widget.Installed) buttons.Children.Add(Look.Button("Remove...", false, delegate { removing = widget.Info.Id; Draw(); }));
+                if (widget.Installed && !widget.Info.IsManager) buttons.Children.Add(Look.Button("Remove...", false, delegate { removing = widget.Info.Id; Draw(); }));
             }
             foreach (Button button in buttons.Children)
             {
@@ -976,182 +934,48 @@ namespace WidgetManager
             if (DateTime.Now >= nextCheck) CheckForUpdates();
         }
 
-        // ---- position and layer
+        // ---- position
 
-        // Moved by hand: Windows' own window dragging does not follow the mouse in a window that never becomes active.
-        void WireMoving(Border plate)
+        // Where it was last time, or in the middle of the screen if it was never placed or that screen is gone.
+        void Place()
         {
-            Point grabbed = new Point();
-            double left = 0, top = 0;
-            plate.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e)
+            var screens = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
+            Width = Math.Max(MinWidth, Math.Min(settings.Width, screens.Width));
+            Height = Math.Max(MinHeight, Math.Min(settings.Height, screens.Height));
+            // Enough of the title bar must be in reach to drag the window by.
+            if (screens.Contains(new Point(settings.Left + 100, settings.Top + 10)))
             {
-                grabbed = Screen(e);
-                left = Left;
-                top = Top;
-                plate.CaptureMouse();
-            };
-            plate.MouseMove += delegate(object sender, MouseEventArgs e)
-            {
-                if (!plate.IsMouseCaptured) return;
-                Vector moved = PresentationSource.FromVisual(this).CompositionTarget.TransformFromDevice.Transform(Screen(e) - grabbed);
-                Left = left + moved.X;
-                Top = top + moved.Y;
-            };
-            plate.MouseLeftButtonUp += delegate { plate.ReleaseMouseCapture(); };
-            plate.LostMouseCapture += delegate(object sender, MouseEventArgs e)
-            {
-                if (e.OriginalSource != plate || (Left == left && Top == top)) return;
-                settings.Left = Left;
-                settings.Top = Top;
-                settings.Save();
-                KeepOnScreen();
-            };
-            plate.PreviewMouseWheel += delegate(object sender, MouseWheelEventArgs e)
-            {
-                // Asked from Windows directly, because the panel never has the keyboard focus.
-                if (Native.GetAsyncKeyState(Native.VK_CONTROL) >= 0) return;
-                e.Handled = true;
-                settings.Scale = Math.Max(Settings.MinScale, Math.Min(Settings.MaxScale, settings.Scale * (e.Delta > 0 ? 1.05 : 1 / 1.05)));
-                zoom.ScaleX = zoom.ScaleY = settings.Scale;
-                scroller.MaxHeight = Math.Max(200, SystemParameters.WorkArea.Height / settings.Scale - 130);
-                settings.Save();
-            };
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = settings.Left;
+                Top = settings.Top;
+            }
+            else WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            if (settings.Maximized) WindowState = WindowState.Maximized;
         }
 
-        Point Screen(MouseEventArgs e) { return PointToScreen(e.GetPosition(this)); }
-
-        // The first corner of the main screen that no widget covers.
-        void FirstPlace()
+        void SavePlace()
         {
-            Rect area = SystemParameters.WorkArea;
-            var taken = new List<Rect>();
-            Matrix toUnits = PresentationSource.FromVisual(this).CompositionTarget.TransformFromDevice;
-            Native.EnumWindows(delegate(IntPtr window, IntPtr unused)
-            {
-                Native.RECT r;
-                var cls = new StringBuilder(128);
-                Native.GetClassName(window, cls, cls.Capacity);
-                if (Native.IsWindowVisible(window) && widgets.Exists(w => !w.Info.IsManager && cls.ToString().StartsWith("HwndWrapper[" + w.Info.Id, StringComparison.Ordinal)) &&
-                    Native.GetWindowRect(window, out r))
-                    taken.Add(new Rect(toUnits.Transform(new Point(r.left, r.top)), toUnits.Transform(new Point(r.right, r.bottom))));
-                return true;
-            }, IntPtr.Zero);
-
-            double right = area.Right - ActualWidth - 8, bottom = area.Bottom - ActualHeight - 8, top = area.Top + 8, middle = area.Left + (area.Width - ActualWidth) / 2;
-            var spots = new[] { new Point(right, top), new Point(right, bottom), new Point(middle, top), new Point(middle, bottom), new Point(area.Left + 8, bottom) };
-            Point spot = spots.FirstOrDefault(p => !taken.Exists(t => t.IntersectsWith(new Rect(p, new Size(ActualWidth, ActualHeight)))));
-            if (spot == new Point()) spot = spots[2];
-            settings.Left = spot.X;
-            settings.Top = spot.Y;
+            Rect place = RestoreBounds;          // also right while minimized or maximized
+            if (place.IsEmpty) return;
+            settings.Left = place.Left;
+            settings.Top = place.Top;
+            settings.Width = place.Width;
+            settings.Height = place.Height;
+            settings.Maximized = WindowState == WindowState.Maximized;
             settings.Save();
         }
 
-        // Opening the details makes the panel taller. It moves up if it must, and back when it shrinks.
-        void KeepOnScreen()
-        {
-            Rect area = SystemParameters.WorkArea;
-            var everything = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
-            if (!area.Contains(new Point(settings.Left + ActualWidth / 2, settings.Top + 20))) area = everything;
-            Left = Math.Max(area.Left, Math.Min(settings.Left, area.Right - ActualWidth));
-            Top = Math.Max(area.Top, Math.Min(settings.Top, area.Bottom - ActualHeight));
-        }
-
-        void OnSourceReady(object sender, EventArgs e)
-        {
-            handle = new WindowInteropHelper(this).Handle;
-            // Out of Alt+Tab, and never the active window: a click here does not disturb the program in use,
-            // nor the widgets that watch for another program after "Show desktop".
-            Native.SetWindowLong(handle, Native.GWL_EXSTYLE, Native.GetWindowLong(handle, Native.GWL_EXSTYLE) | Native.WS_EX_TOOLWINDOW | Native.WS_EX_NOACTIVATE);
-            HwndSource.FromHwnd(handle).AddHook(OnMessage);
-            hookProc = OnForegroundChanged;
-            hook = Native.SetWinEventHook(Native.EVENT_SYSTEM_FOREGROUND, Native.EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, hookProc, 0, 0, 0);
-            ApplyLayer();
-        }
-
-        // Started again while already running: come to the front for a moment.
+        // Started again while already running: show this one.
         public void Call()
         {
-            KeepOnScreen();
-            called = true;
-            ApplyLayer();
-            lowerTimer.Stop();
-            lowerTimer.Start();
-        }
-
-        bool Raised { get { return settings.OnTop || desktopShown || called; } }
-
-        void ApplyLayer()
-        {
-            const uint flags = Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE;
-            if (Raised) Native.SetWindowPos(handle, Native.HWND_TOPMOST, 0, 0, 0, 0, flags);
-            else
-            {
-                Native.SetWindowPos(handle, Native.HWND_NOTOPMOST, 0, 0, 0, 0, flags);
-                Native.SetWindowPos(handle, Native.HWND_BOTTOM, 0, 0, 0, 0, flags);
-            }
-        }
-
-        // "Show desktop" (Win+D) lifts the desktop over ordinary windows. Rise above it until another app is used.
-        void OnForegroundChanged(IntPtr hookHandle, uint evt, IntPtr window, int obj, int child, uint thread, uint time)
-        {
-            if (window == handle || window == IntPtr.Zero) return;
-            var name = new StringBuilder(128);
-            Native.GetClassName(window, name, name.Capacity);
-            string cls = name.ToString();
-            if (widgets.Exists(w => cls.StartsWith("HwndWrapper[" + w.Info.Id, StringComparison.Ordinal))) return;
-            bool shown = cls == "WorkerW" || cls == "Progman";
-            if (shown == desktopShown) return;
-            desktopShown = shown;
-            ApplyLayer();
-        }
-
-        // Keeps the panel at desktop level, and inactive, when it is clicked.
-        IntPtr OnMessage(IntPtr hwnd, int msg, IntPtr w, IntPtr l, ref bool handled)
-        {
-            if (msg == Native.WM_MOUSEACTIVATE)
-            {
-                handled = true;
-                return new IntPtr(Native.MA_NOACTIVATE);
-            }
-            if (msg == Native.WM_WINDOWPOSCHANGING && !Raised)
-            {
-                var pos = (Native.WINDOWPOS)Marshal.PtrToStructure(l, typeof(Native.WINDOWPOS));
-                if ((pos.flags & Native.SWP_NOZORDER) == 0 && pos.hwndInsertAfter != Native.HWND_NOTOPMOST)
-                {
-                    pos.hwndInsertAfter = Native.HWND_BOTTOM;
-                    Marshal.StructureToPtr(pos, l, false);
-                }
-            }
-            return IntPtr.Zero;
+            if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);      // to maximized, if it was that
+            Activate();
         }
     }
 
     static class Native
     {
-        public const int GWL_EXSTYLE = -20, WS_EX_TOOLWINDOW = 0x80, WS_EX_NOACTIVATE = 0x08000000, VK_CONTROL = 0x11;
-        public const int WM_WINDOWPOSCHANGING = 0x46, WM_MOUSEACTIVATE = 0x21, MA_NOACTIVATE = 3;
-        public const uint SWP_NOSIZE = 1, SWP_NOMOVE = 2, SWP_NOZORDER = 4, SWP_NOACTIVATE = 0x10, EVENT_SYSTEM_FOREGROUND = 3;
-        public static readonly IntPtr HWND_BOTTOM = new IntPtr(1), HWND_TOPMOST = new IntPtr(-1), HWND_NOTOPMOST = new IntPtr(-2);
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct WINDOWPOS { public IntPtr hwnd, hwndInsertAfter; public int x, y, cx, cy; public uint flags; }
-
-        [StructLayout(LayoutKind.Sequential)]
-        public struct RECT { public int left, top, right, bottom; }
-
-        public delegate void WinEventProc(IntPtr hook, uint evt, IntPtr window, int obj, int child, uint thread, uint time);
-        public delegate bool EnumProc(IntPtr window, IntPtr parameter);
-
-        [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr hwnd, int index);
-        [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr hwnd, int index, int value);
-        [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
-        [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
-        [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
-        [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc proc, IntPtr parameter);
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hwnd, StringBuilder name, int max);
-        [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr module, WinEventProc proc, uint process, uint thread, uint flags);
-        [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int key);
-        [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr hook);
+        [DllImport("user32.dll")] public static extern bool AllowSetForegroundWindow(int process);
     }
 
     public static class Program
@@ -1173,6 +997,8 @@ namespace WidgetManager
                 catch (AbandonedMutexException) { mine = true; }      // the other one was ended by force
                 if (!mine)
                 {
+                    // Windows lets only the program just started come to the front, so it passes that on.
+                    Native.AllowSetForegroundWindow(-1);
                     call.Set();
                     return;
                 }
