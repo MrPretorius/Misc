@@ -16,8 +16,8 @@ Drag the panel to move it. Hold Ctrl and turn the mouse wheel to resize it.
 The lever starts and stops a widget.
 More shows what an update brings, start with Windows, and remove.
 More, on the Widget manager line, also has keep above other windows and close.
-Closed it, or lost it behind windows? Open Widget Manager from the Start menu:
-it comes to the front for ten seconds.
+Closed it, or lost it behind windows? Double-click the Widget Manager icon on
+the desktop (also in the Start menu): it comes to the front for ten seconds.
 Style and size of the gauges stay in their own right-click menu.
 
 LAMPS

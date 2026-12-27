@@ -22,12 +22,13 @@ if errorlevel 1 goto fail
 rem The source is kept beside the program, so that the manager can tell which version it is.
 copy /y "%~dp0WidgetManager.cs" "%DEST%\" >nul
 copy /y "%~dp0widgets.json" "%DEST%\" >nul
+copy /y "%~dp0WidgetManager.ico" "%DEST%\" >nul
 
-rem A Start menu entry, to bring the panel back after closing it.
-powershell -NoProfile -Command "$s = (New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Programs') + '\Widget Manager.lnk'); $s.TargetPath = $env:LOCALAPPDATA + '\WidgetManager\WidgetManager.exe'; $s.Save()"
+rem An icon on the desktop and in the Start menu, to open the panel or bring it to the front.
+powershell -NoProfile -Command "$d = $env:LOCALAPPDATA + '\WidgetManager\'; foreach ($p in 'Desktop', 'Programs') { $s = (New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath($p) + '\Widget Manager.lnk'); $s.TargetPath = $d + 'WidgetManager.exe'; $s.WorkingDirectory = $d; $s.IconLocation = $d + 'WidgetManager.ico'; $s.Save() }"
 
 start "" "%DEST%\WidgetManager.exe"
-echo Done. The widget manager is on your desktop, and in the Start menu as Widget Manager.
+echo Done. The widget manager is on your desktop. Its icon, Widget Manager, is there and in the Start menu.
 pause
 exit /b 0
 
