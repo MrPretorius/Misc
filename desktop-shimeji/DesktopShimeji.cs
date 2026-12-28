@@ -21,6 +21,13 @@
 //     Gemini:  https://ai.google.dev/api/generate-content
 //     Ollama:  https://docs.ollama.com/api/chat   (runs on this PC, nothing leaves it)
 //
+// Stories and reactions
+//     Now and then a character plays a small scene with props, and it reacts to what happens on the PC. For that
+//     the program looks at: how long nobody touched the PC, how busy it is, battery, removable drives, whether there
+//     is internet, how loud the sound is, how many things are in the recycle bin, and that something new is in
+//     Downloads (not what), that a notification popped up (not what it says) and that a program does not respond
+//     (not which one; it is left alone). None of it is kept or sent, also not to the AI. It can be switched off.
+//
 // Naughty mode is off until it is switched on. The mouse is held for three seconds at most, and Esc,
 // a mouse button or a firm tug gets it back at once.
 
@@ -110,14 +117,44 @@ namespace DesktopShimeji
             "Bouncing|64,128|18:4 19:4",
             "Tripping|64,128|19:8:-8 18:4:-4 20:4:-2 20:10 19:4:-4",
             "Resisting|64,128|5:5 6:5 5:5 6:5 1:50 5:5 6:5 5:5 6:5 5:5 6:5 1:100",
+            // For the stories. Packs do not have pictures for these, so they borrow the standard ones.
+            "Sleep|64,128|21:250",
+            "Wave|64,128|1:8 3:8",
+            "Dance|64,128|1:5 2:5 1:5 3:5",
+            "Cheer|64,128|18:4 1:6",
+            "Sweat|64,128|11:250",
+            "Sip|64,128|11:250",
+            "Fish|64,128|11:250",
+            "Tug|64,128|11:4 18:4",
+            "Build|64,128|20:8 21:8",
+            "Spy|64,128|1:250",
+            "PushUp|64,128|20:10 21:10",
+            "Read|64,128|11:250",
+            "Yawn|64,128|1:250",
+            "Scare|64,128|4:250",
+            "Sad|64,128|21:250",
+            "Ring|64,128|1:3 2:3 1:3 3:3",
+            "Sail|64,118|11:6:-3",
             // Held by the cursor, from far left behind to far right behind.
             "Pinched0|64,128|9:5", "Pinched1|64,128|7:5", "Pinched2|64,128|1:5", "Pinched3|64,128|8:5", "Pinched4|64,128|10:5"
         };
 
-        public static Dictionary<string, Movement> Defaults()
+        // Tick has pictures of its own for the stories.
+        static readonly string[] OfTick =
         {
-            var all = new Dictionary<string, Movement>();
-            foreach (string line in Standard)
+            "Sleep|64,128|101:30 102:30", "Wave|64,128|103:6 104:6", "Dance|64,128|105:6 106:6 107:6 106:6", "Cheer|64,128|109:6 110:6",
+            "Sweat|64,128|113:10 114:10", "Sip|64,128|115:30 116:14", "Fish|64,128|117:250", "Tug|64,128|118:4 117:4", "Build|64,128|119:6 120:6",
+            "Spy|64,128|121:250", "PushUp|64,128|122:10 123:10", "Read|64,128|124:250", "Yawn|64,128|125:40 1:20", "Scare|64,128|126:3 127:3",
+            "Sad|64,128|128:250", "Ring|64,128|129:2 130:2", "Sail|64,118|11:6:-3"
+        };
+
+        public static Dictionary<string, Movement> Defaults() { return Read(new Dictionary<string, Movement>(), Standard); }
+
+        public static Dictionary<string, Movement> ForTick() { return Read(Defaults(), OfTick); }
+
+        static Dictionary<string, Movement> Read(Dictionary<string, Movement> all, string[] table)
+        {
+            foreach (string line in table)
             {
                 string[] part = line.Split('|'), anchor = part[1].Split(',');
                 var movement = new Movement();
@@ -214,7 +251,7 @@ namespace DesktopShimeji
         public static Character Load(string name)
         {
             var c = new Character { Name = name };
-            if (name == BuiltIn) { c.HoldAt = 94; return c; }
+            if (name == BuiltIn) { c.HoldAt = 94; c.Movements = DesktopShimeji.Movements.ForTick(); return c; }
             c.folder = Path.Combine(Packs.Folder, name);
             if (!File.Exists(Path.Combine(c.folder, "shime1.png"))) throw new Problem("The pictures of " + name + " are missing.");
             string actions = Path.Combine(c.folder, "actions.xml");
@@ -322,6 +359,42 @@ namespace DesktopShimeji
                 case 31: return new Look { Y = 85, Feet = new double[] { 46, 125, 58, 125 }, Hands = new double[] { 36, 108, 92, 108 } };
                 case 32: return new Look { Y = 85, Feet = new double[] { 38, 121, 62, 125 }, Hands = new double[] { 36, 108, 92, 108 }, Needle = -14 };
                 case 33: return new Look { Y = 85, Feet = new double[] { 50, 125, 48, 119 }, Hands = new double[] { 36, 108, 92, 108 }, Needle = -2 };
+                // Asleep, breathing.
+                case 101: return new Look { Y = 103, High = 0.86, Wide = 1.08, Eyes = "calm", Mouth = "none", Needle = 48, Hands = new double[] { 40, 124, 90, 124 }, Feet = new double[] { 92, 125, 84, 126 } };
+                case 102: return new Look { Y = 101, High = 0.93, Wide = 1.05, Eyes = "calm", Mouth = "none", Needle = 42, Hands = new double[] { 40, 124, 90, 124 }, Feet = new double[] { 92, 125, 84, 126 } };
+                // Waving.
+                case 103: return new Look { Eyes = "happy", Hands = new double[] { 22, 66, 94, 104 }, Needle = -12 };
+                case 104: return new Look { Eyes = "happy", Hands = new double[] { 38, 60, 94, 104 }, Needle = -2 };
+                // Dancing.
+                case 105: return new Look { X = 58, Eyes = "happy", Mouth = "open", Needle = -26, Hands = new double[] { 24, 72, 92, 112 }, Feet = new double[] { 46, 124, 80, 118 } };
+                case 106: return new Look { Y = 99, High = 0.92, Eyes = "happy", Needle = 0, Hands = new double[] { 32, 90, 96, 90 }, Feet = new double[] { 50, 124, 78, 124 } };
+                case 107: return new Look { X = 70, Eyes = "happy", Mouth = "open", Needle = 26, Hands = new double[] { 36, 112, 104, 72 }, Feet = new double[] { 48, 118, 82, 124 } };
+                // Cheering.
+                case 109: return new Look { Y = 88, Eyes = "happy", Mouth = "open", Hands = new double[] { 34, 54, 94, 54 }, Feet = new double[] { 54, 117, 74, 117 } };
+                case 110: return new Look { Y = 97, High = 0.95, Eyes = "happy", Mouth = "open", Hands = new double[] { 28, 72, 100, 72 } };
+                // Too hot.
+                case 113: return new Look { Y = 101, Eyes = "half", Mouth = "open", EyesY = 1, Needle = -30, Hands = new double[] { 38, 120, 92, 122 }, Feet = new double[] { 34, 122, 42, 125 } };
+                case 114: return new Look { Y = 102, High = 0.95, Eyes = "shut", Mouth = "open", EyesY = 1, Needle = -36, Hands = new double[] { 38, 121, 92, 122 }, Feet = new double[] { 34, 122, 42, 125 } };
+                // Something in the front hand.
+                case 115: return new Look { Y = 100, Needle = -20, Hands = new double[] { 30, 108, 92, 122 }, Feet = new double[] { 34, 122, 42, 125 } };
+                case 116: return new Look { Y = 100, Eyes = "calm", Needle = 4, Hands = new double[] { 34, 98, 92, 122 }, Feet = new double[] { 34, 122, 42, 125 } };
+                case 117: return new Look { Y = 100, Needle = -14, Hands = new double[] { 32, 106, 38, 112 }, Feet = new double[] { 34, 122, 42, 125 } };
+                case 118: return new Look { Y = 100, X = 68, Turn = 0, Eyes = "wide", Mouth = "open", Needle = 20, Hands = new double[] { 38, 98, 44, 104 }, Feet = new double[] { 34, 122, 42, 125 } };
+                // Building.
+                case 119: return new Look { Y = 97, EyesY = 5, Needle = -20, Hands = new double[] { 26, 92, 34, 118 }, Feet = new double[] { 60, 124, 80, 124 } };
+                case 120: return new Look { Y = 99, EyesY = 6, Needle = -30, Hands = new double[] { 24, 118, 34, 120 }, Feet = new double[] { 60, 124, 80, 124 } };
+                case 121: return new Look { Eyes = "wink", EyesY = -4, Hands = new double[] { 34, 90, 94, 104 }, Needle = 10 };
+                // Push-ups.
+                case 122: return new Look { Y = 92, X = 60, Eyes = "shut", Mouth = "flat", Needle = 20, Hands = new double[] { 38, 125, 52, 126 }, Feet = new double[] { 104, 124, 96, 125 } };
+                case 123: return new Look { Y = 100, X = 60, High = 0.92, Eyes = "shut", Mouth = "open", Needle = 34, Hands = new double[] { 28, 125, 50, 126 }, Feet = new double[] { 104, 124, 96, 125 } };
+                case 124: return new Look { Y = 100, EyesY = 5, Needle = -16, Hands = new double[] { 26, 108, 42, 110 }, Feet = new double[] { 34, 122, 42, 125 } };
+                case 125: return new Look { Eyes = "calm", Mouth = "yawn", Needle = -40, Hands = new double[] { 42, 100, 98, 66 } };
+                case 126: return new Look { X = 63, Eyes = "wide", Mouth = "open", Needle = -4, Hands = new double[] { 40, 84, 88, 84 } };
+                case 127: return new Look { X = 65, Eyes = "wide", Mouth = "open", Needle = 4, Hands = new double[] { 40, 84, 88, 84 } };
+                case 128: return new Look { Y = 101, Eyes = "half", Mouth = "sad", EyesY = 4, Needle = -58, Hands = new double[] { 40, 122, 90, 123 }, Feet = new double[] { 34, 122, 42, 125 } };
+                // Ringing on the hour.
+                case 129: return new Look { X = 62, Turn = 4, Eyes = "happy", Mouth = "open", Needle = -34, Hands = new double[] { 32, 74, 96, 74 }, Feet = new double[] { 50, 120, 78, 124 } };
+                case 130: return new Look { X = 66, Turn = -4, Eyes = "happy", Mouth = "open", Needle = 34, Hands = new double[] { 32, 74, 96, 74 }, Feet = new double[] { 50, 124, 78, 120 } };
                 default: return new Look();
             }
         }
@@ -410,6 +483,18 @@ namespace DesktopShimeji
             {
                 var eye = new Point(x + s * 6.5, y);
                 d.DrawEllipse(Blush, null, new Point(x + s * 11, y + 7), 2.8, 1.8);
+                if (k.Eyes == "happy" || k.Eyes == "calm")
+                {
+                    double up = k.Eyes == "happy" ? -3.5 : 3;
+                    d.DrawLine(line, new Point(eye.X - 3.4, eye.Y), new Point(eye.X, eye.Y + up));
+                    d.DrawLine(line, new Point(eye.X, eye.Y + up), new Point(eye.X + 3.4, eye.Y));
+                    continue;
+                }
+                if (k.Eyes == "wink" && s < 0)
+                {
+                    d.DrawLine(line, new Point(eye.X - 3, eye.Y), new Point(eye.X + 3, eye.Y));
+                    continue;
+                }
                 if (k.Eyes == "shut")
                 {
                     d.DrawLine(line, new Point(eye.X - 3, eye.Y - s * 1.5), new Point(eye.X + 3, eye.Y + s * 1.5));
@@ -420,6 +505,13 @@ namespace DesktopShimeji
                 if (high > 2) d.DrawEllipse(White, null, new Point(eye.X - 1, eye.Y - high * 0.4), 1.1, 1.3);
             }
             if (k.Mouth == "open") d.DrawEllipse(Red, new Pen(Dark, 1), new Point(x, y + 9), 2.8, 3.4);
+            else if (k.Mouth == "yawn") d.DrawEllipse(Red, new Pen(Dark, 1), new Point(x, y + 10), 4, 5.5);
+            else if (k.Mouth == "none") return;
+            else if (k.Mouth == "sad")
+            {
+                d.DrawLine(line, new Point(x - 4, y + 11), new Point(x, y + 8.5));
+                d.DrawLine(line, new Point(x, y + 8.5), new Point(x + 4, y + 11));
+            }
             else if (k.Mouth == "flat") d.DrawLine(line, new Point(x - 3, y + 9), new Point(x + 3, y + 9));
             else
             {
@@ -430,6 +522,289 @@ namespace DesktopShimeji
                     c.QuadraticBezierTo(new Point(x, y + 12), new Point(x + 4, y + 7.5), true, true);
                 }
                 d.DrawGeometry(null, line, smile);
+            }
+        }
+    }
+
+    // -------------------------------------------------------------- props
+
+    // The things in the stories. Drawn like the characters: 128 x 128, standing on the bottom edge at x = 64,
+    // for a character that looks left. Work of its own, so every character can use them, also those from packs.
+    public static class Stuff
+    {
+        const string Dark = "3A2E22", Wood = "A8743A", WoodPale = "C99657", Water = "5AA9D6", Foam = "DDF1FA", Sand = "E8C987", SandDark = "C9A45F", Red = "C8452F",
+            Green = "4C8C4A", Paper = "FFF9E8", Steel = "8FA3AD", Yellow = "F4C542", White = "FFFFFF", Night = "4A5A78", Orange = "EE8A2E";
+
+        static readonly Dictionary<string, int> Frames = new Dictionary<string, int>
+        {
+            { "zzz", 3 }, { "notes", 3 }, { "sweat", 3 }, { "pond", 2 }, { "wave", 2 }, { "crab", 2 }, { "fire", 3 }, { "mug", 3 }, { "rain", 3 }, { "fan", 2 }, { "fireworks", 4 }, { "hearts", 3 }, { "ding", 2 }, { "bell", 2 }, { "ship", 2 }
+        };
+        static readonly Dictionary<string, ImageSource> done = new Dictionary<string, ImageSource>();
+
+        public static ImageSource Image(string name, int tick)
+        {
+            int count;
+            int frame = Frames.TryGetValue(name, out count) ? tick / 7 % count : 0;
+            string key = name + frame;
+            ImageSource found;
+            if (done.TryGetValue(key, out found)) return found;
+            var group = new DrawingGroup();
+            using (DrawingContext d = group.Open())
+            {
+                d.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, 128, 128));
+                d.PushClip(new RectangleGeometry(new Rect(0, 0, 128, 128)));
+                Draw(d, name, frame);
+                d.Pop();
+            }
+            var image = new DrawingImage(group);
+            image.Freeze();
+            return done[key] = image;
+        }
+
+        static Brush Colour(string rgb) { return rgb == null ? null : new SolidColorBrush((Color)ColorConverter.ConvertFromString("#" + rgb)); }
+
+        // A shape in the path language of WPF: filled, or only a line when there is no fill.
+        static void P(DrawingContext d, string fill, string path, double line = 1.2, string stroke = Dark)
+        {
+            Pen pen = line == 0 ? null : new Pen(Colour(stroke), line) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+            d.DrawGeometry(Colour(fill), pen, Geometry.Parse(path));
+        }
+
+        static void E(DrawingContext d, string fill, double x, double y, double rx, double ry, double line = 1.2)
+        {
+            d.DrawEllipse(Colour(fill), line == 0 ? null : new Pen(Colour(Dark), line), new Point(x, y), rx, ry);
+        }
+
+        static void R(DrawingContext d, string fill, double x, double y, double w, double h, double round = 0)
+        {
+            d.DrawRoundedRectangle(Colour(fill), new Pen(Colour(Dark), 1.2), new Rect(x, y, w, h), round, round);
+        }
+
+        static void Log(DrawingContext d, double y)
+        {
+            R(d, Wood, 22, y, 84, 9, 4);
+            E(d, WoodPale, 26, y + 4.5, 3.2, 4);
+            P(d, null, "M 38," + (y + 3).ToString(CultureInfo.InvariantCulture) + " h 20 M 70," + (y + 6).ToString(CultureInfo.InvariantCulture) + " h 22", 0.8);
+        }
+
+        static void Draw(DrawingContext d, string name, int f)
+        {
+            switch (name)
+            {
+                case "zzz":
+                    for (int i = 0; i <= f; i++)
+                    {
+                        double x = 58 + i * 13, y = 60 - i * 17, z = 7 + i * 3;
+                        P(d, null, string.Format(CultureInfo.InvariantCulture, "M {0},{1} h {2} l -{2},{2} h {2}", x, y, z), 2.6, Night);
+                    }
+                    break;
+                case "notes":
+                    P(d, Night, "M 20," + (40 - f * 4) + " a 5,4 0 1 1 -1,-1 v -18 l 10,3 v 5 l -9,-3", 1.4, Night);
+                    P(d, Red, "M 104," + (28 + f * 4) + " a 5,4 0 1 1 -1,-1 v -18 l 10,3 v 5 l -9,-3", 1.4, Red);
+                    break;
+                case "sweat":
+                    foreach (double x in new[] { 30.0, 96, 104 })
+                    {
+                        double y = 62 + (f * 6 + x) % 18;
+                        P(d, Water, string.Format(CultureInfo.InvariantCulture, "M {0},{1} q 5,7 0,10 q -5,-3 0,-10 Z", x, y), 0.8);
+                    }
+                    break;
+                case "pond":
+                    E(d, Water, 64, 121, 44, 6.5);
+                    P(d, null, f == 0 ? "M 48,120 h 12 M 74,123 h 14" : "M 40,122 h 14 M 70,119 h 12", 1.4, Foam);
+                    break;
+                case "rod":                                                    // over the pond
+                    P(d, null, "M 112,112 L 44,48", 2.6, Wood);
+                    P(d, null, "M 44,48 Q 36,84 38,114", 0.9);
+                    E(d, Red, 38, 115, 3, 3);
+                    break;
+                case "rodlong":                                                // over the edge of a window
+                    P(d, null, "M 112,48 L 44,4", 2.6, Wood);
+                    P(d, null, "M 44,4 Q 40,64 42,112", 0.9);
+                    P(d, null, "M 42,112 v 6 a 3.5,3.5 0 0 1 -7,0", 1.5);
+                    break;
+                case "boot":
+                    P(d, Wood, "M 54,88 h 16 v 20 q 0,6 -6,7 l -20,3 q -6,-1 -4,-7 l 14,-6 Z");
+                    P(d, null, "M 58,96 h 8 M 58,102 h 8", 1, Paper);
+                    break;
+                case "fishy":
+                    P(d, Orange, "M 38,104 q 16,-15 34,0 l 13,-9 v 18 l -13,-9 q -18,15 -34,0 Z");
+                    E(d, White, 47, 102, 2.8, 2.8, 0.8);
+                    E(d, Dark, 46.4, 102, 1.2, 1.2, 0);
+                    break;
+                case "duck":
+                    P(d, Yellow, "M 40,112 q -2,-13 12,-10 q -2,-14 10,-14 q 12,0 9,14 q 14,2 21,-6 q 2,18 -14,20 h -30 Z");
+                    P(d, Orange, "M 52,95 l -9,2 l 9,4 Z", 1);
+                    E(d, Dark, 59, 95, 1.6, 1.6, 0);
+                    break;
+                case "castle1":
+                    P(d, Sand, "M 24,128 q 10,-20 40,-20 q 30,0 40,20 Z");
+                    break;
+                case "castle2":
+                    P(d, Sand, "M 28,128 v -26 h 7 v 5 h 7 v -5 h 7 v 5 h 30 v -5 h 7 v 5 h 7 v -5 h 7 v 26 Z");
+                    P(d, SandDark, "M 57,128 v -10 a 7,7 0 0 1 14,0 v 10 Z", 1);
+                    break;
+                case "castle3":
+                    P(d, Sand, "M 28,128 v -30 h 7 v 5 h 7 v -5 h 7 v 5 h 4 v -25 h 6 v 5 h 10 v -5 h 6 v 25 h 4 v -5 h 7 v 5 h 7 v -5 h 7 v 30 Z");
+                    P(d, SandDark, "M 57,128 v -12 a 7,7 0 0 1 14,0 v 12 Z", 1);
+                    P(d, null, "M 64,83 v -20", 1.6);
+                    P(d, Red, "M 64,63 l 15,5 l -15,5 Z", 1);
+                    break;
+                case "wave":
+                    P(d, Water, f == 0 ? "M 0,128 V 104 Q 14,72 44,78 Q 60,84 54,96 Q 40,86 36,100 Q 60,122 128,122 V 128 Z" : "M 0,128 V 100 Q 16,68 48,76 Q 64,84 56,98 Q 44,84 38,102 Q 62,124 128,124 V 128 Z");
+                    P(d, null, "M 8,108 Q 18,84 42,84 M 20,118 Q 26,104 32,108", 2, Foam);
+                    break;
+                case "crab":
+                    P(d, null, f == 0 ? "M 50,118 l -10,9 M 56,121 l -5,7 M 78,118 l 10,9 M 72,121 l 5,7" : "M 50,118 l -13,7 M 56,121 l -8,6 M 78,118 l 13,7 M 72,121 l 8,6", 2.2, Red);
+                    E(d, Red, 64, 115, 17, 9);
+                    P(d, null, "M 58,107 v -7 M 70,107 v -7", 1.6);
+                    E(d, White, 58, 99, 3, 3);
+                    E(d, White, 70, 99, 3, 3);
+                    P(d, Red, "M 46,110 l -9,-9 a 5,5 0 1 1 7,-4 Z M 82,110 l 9,-9 a 5,5 0 1 0 -7,-4 Z");
+                    break;
+                case "bottle":
+                    P(d, "9CCFB0", "M 40,116 a 8,8 0 0 1 8,-8 h 24 q 6,0 8,4 h 9 v 9 h -9 q -2,4 -8,4 h -24 a 8,8 0 0 1 -8,-8 Z");
+                    R(d, Paper, 50, 112, 18, 8);
+                    R(d, WoodPale, 89, 112, 6, 9);
+                    break;
+                case "paper":
+                    P(d, Paper, "M 44,72 h 38 q 4,18 0,38 h -38 q 4,-18 0,-38 Z");
+                    P(d, null, "M 52,82 h 24 M 53,89 h 22 M 53,96 h 24 M 52,103 h 14", 1.2);
+                    break;
+                case "raft1": Log(d, 118); break;
+                case "raft2": Log(d, 118); Log(d, 110); break;
+                case "raft3": Log(d, 118); Log(d, 110); P(d, null, "M 38,109 v 19 M 90,109 v 19", 2.4, Paper); break;
+                case "raft4":
+                case "raft5":
+                    P(d, null, "M 88,112 V 16", 3.4, Wood);
+                    if (name == "raft5")
+                    {
+                        P(d, Paper, "M 90,20 Q 116,46 122,82 L 90,86 Z");
+                        P(d, Red, "M 96,44 l 12,18 l -13,4 Z", 0);
+                        P(d, Yellow, "M 88,14 l -14,4 l 14,5 Z", 1);
+                    }
+                    Log(d, 118);
+                    Log(d, 110);
+                    P(d, null, "M 38,109 v 19 M 90,109 v 19", 2.4, Paper);
+                    break;
+                case "fire":
+                    P(d, Orange, f == 0 ? "M 46,120 Q 40,100 54,90 Q 54,98 60,98 Q 56,82 68,72 Q 68,88 78,96 Q 88,108 80,120 Z" : f == 1 ? "M 46,120 Q 42,104 50,94 Q 54,100 58,96 Q 60,80 74,76 Q 68,90 80,98 Q 86,110 80,120 Z" : "M 46,120 Q 38,104 52,96 Q 56,100 62,92 Q 58,84 64,74 Q 72,86 76,94 Q 90,106 80,120 Z", 1.2, Red);
+                    P(d, Yellow, "M 54,120 Q 52,108 62,102 Q 66,106 70,108 Q 76,114 72,120 Z", 0);
+                    P(d, Wood, "M 38,120 l 50,-4 l 2,6 l -50,4 Z M 40,115 l 50,6 l -2,6 l -50,-6 Z");
+                    break;
+                case "stick":
+                    P(d, null, "M 112,100 L 40,88", 2, Wood);
+                    R(d, White, 32, 82, 10, 9, 3);
+                    break;
+                case "spyglass":
+                    P(d, Steel, "M 92,76 l -34,-7 l -2,10 l 34,5 Z");
+                    P(d, WoodPale, "M 58,67 l -18,-5 l -3,17 l 18,3 Z");
+                    break;
+                case "ship":
+                    P(d, Paper, "M 62,104 V 58 Q 40,70 34,100 Z M 66,104 V 50 Q 92,68 96,100 Z");
+                    P(d, null, "M 64,108 V 44", 2.4, Wood);
+                    P(d, Red, "M 64,44 l 13,4 l -13,4 Z", 1);
+                    P(d, Wood, "M 24,106 H 104 Q 100,122 88,122 H 40 Q 28,122 24,106 Z");
+                    P(d, null, f == 0 ? "M 12,124 q 6,-4 12,0 t 12,0 t 12,0 t 12,0 t 12,0 t 12,0 t 12,0 t 12,0" : "M 18,124 q 6,-4 12,0 t 12,0 t 12,0 t 12,0 t 12,0 t 12,0 t 12,0 t 6,0", 2.2, Water);
+                    break;
+                case "mug":
+                    P(d, null, "M 74,106 a 6,6 0 0 1 0,11", 2.4, Red);
+                    P(d, Red, "M 54,100 h 20 v 16 q 0,5 -5,5 h -10 q -5,0 -5,-5 Z");
+                    P(d, null, f == 0 ? "M 60,95 q -4,-5 0,-10" : f == 1 ? "M 64,95 q 4,-6 0,-12" : "M 69,94 q -4,-5 1,-11", 1.6, Steel);
+                    break;
+                case "umbrella":
+                    P(d, null, "M 64,34 V 102 a 4,4 0 0 1 -8,0", 2.4, Wood);
+                    P(d, Red, "M 20,46 Q 24,14 64,12 Q 104,14 108,46 Q 98,38 86,46 Q 76,38 64,46 Q 52,38 42,46 Q 30,38 20,46 Z");
+                    P(d, Paper, "M 42,46 Q 46,20 64,12 Q 82,20 86,46 Q 76,38 64,46 Q 52,38 42,46 Z", 1);
+                    break;
+                case "rain":
+                    P(d, Steel, "M 28,34 a 13,13 0 0 1 8,-24 a 19,17 0 0 1 36,-2 a 15,14 0 0 1 24,26 Z");
+                    for (int i = 0; i < 7; i++) P(d, null, "M " + (28 + i * 11) + "," + (42 + (i * 23 + f * 17) % 52) + " l -3,10", 2, Water);
+                    break;
+                case "fan":
+                    P(d, null, "M 64,84 V 122", 4, Steel);
+                    P(d, Steel, "M 44,128 q 2,-8 20,-8 q 18,0 20,8 Z");
+                    E(d, Foam, 64, 64, 25, 25, 2);
+                    P(d, Water, f == 0 ? "M 64,64 q -10,-10 0,-21 q 10,10 0,21 M 64,64 q 14,-4 19,10 q -14,4 -19,-10 M 64,64 q -4,14 -19,10 q 4,-14 19,-10" : "M 64,64 q -10,10 0,21 q 10,-10 0,-21 M 64,64 q 14,4 19,-10 q -14,-4 -19,10 M 64,64 q -4,-14 -19,-10 q 4,14 19,10", 1);
+                    E(d, Dark, 64, 64, 3.5, 3.5, 0);
+                    break;
+                case "battery":
+                    R(d, Paper, 36, 96, 52, 26, 4);
+                    R(d, Dark, 88, 103, 6, 12, 1);
+                    R(d, Red, 41, 101, 9, 16, 1);
+                    break;
+                case "plug":
+                    P(d, null, "M 118,118 Q 96,130 84,112", 3.2);
+                    P(d, Yellow, "M 58,100 h 18 q 10,0 10,10 q 0,10 -10,10 h -18 Z");
+                    P(d, null, "M 58,105 h -10 M 58,115 h -10", 3, Steel);
+                    P(d, Yellow, "M 34,82 l -10,16 h 8 l -4,14 l 14,-18 h -8 l 6,-12 Z", 1);
+                    break;
+                case "drive":
+                    R(d, Steel, 34, 108, 18, 13, 1);
+                    R(d, Red, 52, 104, 42, 21, 5);
+                    P(d, null, "M 39,112 h 5 M 39,117 h 5", 2);
+                    break;
+                case "cable":
+                    P(d, null, "M 8,120 Q 26,92 48,108", 4, Night);
+                    P(d, null, "M 120,120 Q 104,92 82,108", 4, Night);
+                    P(d, null, "M 48,108 l 7,-6 M 48,108 l 8,1 M 82,108 l -7,-6 M 82,108 l -8,1", 1.8, Orange);
+                    P(d, Yellow, "M 66,72 l -8,13 h 7 l -3,12 l 12,-16 h -7 l 5,-9 Z", 1);
+                    break;
+                case "parcel":
+                    R(d, WoodPale, 36, 88, 56, 40, 2);
+                    P(d, null, "M 64,88 v 40 M 36,106 h 56", 3, Red);
+                    P(d, null, "M 64,88 q -16,-14 -14,-2 q 4,4 14,2 q 16,-14 14,-2 q -4,4 -14,2", 2.4, Red);
+                    break;
+                case "broom":
+                    P(d, null, "M 92,58 L 58,106", 3, Wood);
+                    P(d, Yellow, "M 62,100 l -12,-7 l -16,30 l 24,4 Z");
+                    P(d, null, "M 50,104 l -8,18 M 56,107 l -6,18", 1);
+                    break;
+                case "bell":
+                    P(d, Yellow, "M 38,116 q 8,-6 8,-22 q 0,-18 18,-18 q 18,0 18,18 q 0,16 8,22 Z");
+                    E(d, Yellow, 64, 120, 5, 4.5);
+                    E(d, Red, 84, 80, 8, 8);
+                    P(d, null, f == 0 ? "M 32,82 q -6,8 -3,18" : "M 26,78 q -9,12 -4,28 M 34,84 q -5,8 -3,16", 2, Dark);
+                    break;
+                case "ice":
+                    P(d, "BFE3F5", "M 32,78 l 12,-10 h 52 v 48 l -12,12 h -52 Z");
+                    P(d, null, "M 32,78 h 52 v 50 M 84,78 l 12,-10", 1.2);
+                    R(d, Paper, 42, 90, 32, 24, 2);
+                    P(d, Night, "M 42,90 h 32 v 6 h -32 Z", 1);
+                    P(d, null, "M 50,102 l 5,5 M 55,102 l -5,5 M 61,102 l 5,5 M 66,102 l -5,5", 1.5);
+                    P(d, null, "M 37,84 l 8,0 M 37,84 v 12", 2, White);
+                    break;
+                case "ding":
+                    P(d, null, f == 0 ? "M 26,40 q -8,10 0,22 M 102,40 q 8,10 0,22" : "M 16,32 q -12,18 0,38 M 112,32 q 12,18 0,38 M 26,40 q -8,10 0,22 M 102,40 q 8,10 0,22", 2.6, Yellow);
+                    break;
+                case "fireworks":
+                    if (f == 0) { P(d, null, "M 64,120 V 84", 3, Yellow); break; }
+                    for (int i = 0; i < 12; i++)
+                    {
+                        double a = i * Math.PI / 6, r = f * 15;
+                        P(d, null, string.Format(CultureInfo.InvariantCulture, "M {0:0.0},{1:0.0} L {2:0.0},{3:0.0}", 64 + Math.Cos(a) * r * 0.5, 52 + Math.Sin(a) * r * 0.5, 64 + Math.Cos(a) * r, 52 + Math.Sin(a) * r), 3, i % 3 == 0 ? Red : i % 3 == 1 ? Yellow : Water);
+                    }
+                    break;
+                case "tree":
+                    R(d, Wood, 58, 114, 12, 14);
+                    P(d, Green, "M 64,30 L 84,58 H 76 L 94,84 H 84 L 104,116 H 24 L 44,84 H 34 L 52,58 H 44 Z");
+                    P(d, Yellow, "M 64,18 l 3.5,8 h 8 l -6.5,5 l 2.5,8 l -7.5,-5 l -7.5,5 l 2.5,-8 l -6.5,-5 h 8 Z", 1);
+                    foreach (var ball in new[] { new Point(58, 60), new Point(72, 78), new Point(50, 86), new Point(80, 104), new Point(60, 104), new Point(40, 108) }) E(d, ball.X > 58 ? Red : Yellow, ball.X, ball.Y, 3.6, 3.6, 0.8);
+                    break;
+                case "pumpkin":
+                    P(d, null, "M 64,92 q 0,-8 6,-10", 4, Green);
+                    E(d, Orange, 46, 110, 15, 17);
+                    E(d, Orange, 82, 110, 15, 17);
+                    E(d, Orange, 64, 110, 17, 18);
+                    P(d, Dark, "M 48,104 l 6,-8 l 5,8 Z M 69,104 l 5,-8 l 6,8 Z M 46,112 l 7,3 l 5,-3 l 6,4 l 6,-4 l 5,3 l 7,-3 q -6,12 -18,12 q -12,0 -18,-12 Z", 0);
+                    break;
+                case "hearts":
+                    for (int i = 0; i < 3; i++)
+                    {
+                        double x = 34 + i * 28, y = 34 - (f * 5 + i * 9) % 20;
+                        P(d, Red, string.Format(CultureInfo.InvariantCulture, "M {0},{1} q -12,-9 -7,-16 q 5,-4 7,3 q 2,-7 7,-3 q 5,7 -7,16 Z", x, y + 14), 1);
+                    }
+                    break;
             }
         }
     }
@@ -662,6 +1037,9 @@ namespace DesktopShimeji
         public bool OnWindows = true;
         public List<string> Shown = new List<string>();          // one entry for each character on the desktop
         public string CheckIns = "sometimes";                    // off, sometimes or often
+        public string Stories = "sometimes";                     // the same
+        public bool React = true;                                // to what happens on the PC
+        public int Raft;                                         // how far the raft is, from 0 to 5
         public bool Naughty;
         public bool AiRemarks;                                   // the AI may start by itself, which costs money
         public int RemarksADay = 10, RemarksToday;
@@ -717,6 +1095,9 @@ namespace DesktopShimeji
                     if (key == "size" && double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out n)) s.Size = Math.Max(0.5, Math.Min(3, n));
                     else if (key == "onwindows") s.OnWindows = value != "0";
                     else if (key == "checkins" && (value == "off" || value == "sometimes" || value == "often")) s.CheckIns = value;
+                    else if (key == "stories" && (value == "off" || value == "sometimes" || value == "often")) s.Stories = value;
+                    else if (key == "react") s.React = value != "0";
+                    else if (key == "raft" && double.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) s.Raft = (int)Math.Max(0, Math.Min(5, n));
                     else if (key == "naughty") s.Naughty = value == "1";
                     else if (key == "airemarks") s.AiRemarks = value == "1";
                     else if (key == "remarksaday" && double.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out n)) s.RemarksADay = (int)Math.Max(1, Math.Min(50, n));
@@ -752,6 +1133,7 @@ namespace DesktopShimeji
             {
                 "size=" + Size.ToString(CultureInfo.InvariantCulture), "onwindows=" + (OnWindows ? "1" : "0"),
                 "checkins=" + CheckIns, "naughty=" + (Naughty ? "1" : "0"), "preferred=" + Preferred,
+                "stories=" + Stories, "react=" + (React ? "1" : "0"), "raft=" + Raft.ToString(CultureInfo.InvariantCulture),
                 "airemarks=" + (AiRemarks ? "1" : "0"), "remarksaday=" + RemarksADay.ToString(CultureInfo.InvariantCulture),
                 "remarkstoday=" + RemarksDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + " " + RemarksToday.ToString(CultureInfo.InvariantCulture)
             };
@@ -1090,6 +1472,246 @@ namespace DesktopShimeji
         }
     }
 
+    // --------------------------------------------------- events on the PC
+
+    // One look at the PC. Taken outside the window's thread.
+    public class PcState
+    {
+        public DateTime Time = DateTime.Now;
+        public double Idle, Processor, Memory, Sound;            // seconds; parts of 100; 0 to 1
+        public int Battery = -1;                                 // -1 when there is none
+        public bool PluggedIn = true, Online = true;
+        public uint Drives;                                      // the removable ones, one bit for each letter
+        public long Bin = -1;                                    // things in the recycle bin, or -1 when that is unknown
+        public int Downloads;                                    // how many arrived since the start
+        public bool Notice, Frozen;                              // a notification is in sight; a program does not respond
+
+        static long lastIdle, lastBusy;
+        static int arrived;
+        static FileSystemWatcher watcher;
+
+        public static PcState Take()
+        {
+            var s = new PcState { Downloads = Thread.VolatileRead(ref arrived) };
+            var input = new Native.LASTINPUTINFO { cbSize = 8 };
+            if (Native.GetLastInputInfo(ref input)) s.Idle = unchecked((uint)Environment.TickCount - input.dwTime) / 1000.0;
+
+            long idle, kernel, user;                             // kernel time includes idle time
+            if (Native.GetSystemTimes(out idle, out kernel, out user))
+            {
+                long all = kernel + user, spent = all - lastBusy;
+                if (lastBusy != 0 && spent > 0) s.Processor = 100.0 * (spent - (idle - lastIdle)) / spent;
+                lastBusy = all;
+                lastIdle = idle;
+            }
+            var memory = new Native.MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf(typeof(Native.MEMORYSTATUSEX)) };
+            if (Native.GlobalMemoryStatusEx(ref memory)) s.Memory = memory.dwMemoryLoad;
+
+            Native.POWERSTATUS power;
+            if (Native.GetSystemPowerStatus(out power))
+            {
+                s.PluggedIn = power.ACLineStatus != 0;
+                if ((power.BatteryFlag & 128) == 0 && power.BatteryLifePercent <= 100) s.Battery = power.BatteryLifePercent;
+            }
+            uint drives = Native.GetLogicalDrives();
+            for (int i = 2; i < 26; i++)
+                if ((drives & (1u << i)) != 0 && Native.GetDriveType((char)('A' + i) + ":\\") == 2) s.Drives |= 1u << i;
+
+            var bin = new Native.BININFO { cbSize = Marshal.SizeOf(typeof(Native.BININFO)) };
+            if (Native.SHQueryRecycleBin(null, ref bin) == 0) s.Bin = bin.Items;
+            s.Online = Connected();
+            s.Sound = Loudness();
+            s.Notice = NoticeShows();
+            s.Frozen = SomethingHangs();
+            return s;
+        }
+
+        static bool InSight(IntPtr w)
+        {
+            int cloaked;
+            return Native.IsWindowVisible(w) && (Native.DwmGetWindowAttribute(w, 14, out cloaked, 4) != 0 || cloaked == 0);
+        }
+
+        // Windows lets only packaged apps read notifications, and this program should not read them anyway. It sees
+        // that the window for them is there. The notification centre is such a window too, but that one is in front.
+        static bool NoticeShows()
+        {
+            IntPtr front = Native.GetForegroundWindow();
+            for (IntPtr w = IntPtr.Zero; (w = Native.FindWindowEx(IntPtr.Zero, w, "Windows.UI.Core.CoreWindow", null)) != IntPtr.Zero; )
+            {
+                if (w == front || !InSight(w)) continue;
+                uint id;
+                Native.GetWindowThreadProcessId(w, out id);
+                try { using (Process process = Process.GetProcessById((int)id)) if (process.ProcessName == "ShellExperienceHost") return true; }
+                catch (ArgumentException) { }                    // just ended
+                catch (InvalidOperationException) { }
+            }
+            return false;
+        }
+
+        // The same question that Windows asks before it writes "Not responding".
+        // https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-ishungappwindow
+        static bool SomethingHangs()
+        {
+            bool found = false;
+            Native.EnumWindows(delegate(IntPtr w, IntPtr data)
+            {
+                if (!Native.IsHungAppWindow(w) || !InSight(w)) return true;
+                uint id;
+                Native.GetWindowThreadProcessId(w, out id);
+                found = id != Me;
+                return !found;
+            }, IntPtr.Zero);
+            return found;
+        }
+
+        static readonly int Me = Process.GetCurrentProcess().Id;
+
+        // Windows' own opinion, so that virtual network cards do not count.
+        // https://learn.microsoft.com/windows/win32/api/netlistmgr/nn-netlistmgr-inetworklistmanager
+        static bool Connected()
+        {
+            object manager = null;
+            try
+            {
+                Type type = Type.GetTypeFromCLSID(new Guid("DCB00C01-570F-4A9B-8D69-199FDBA5723B"));
+                manager = Activator.CreateInstance(type);
+                return (bool)type.InvokeMember("IsConnectedToInternet", System.Reflection.BindingFlags.GetProperty, null, manager, null);
+            }
+            catch (Exception) { return true; }                   // unknown: nothing to react to
+            finally { if (manager != null && Marshal.IsComObject(manager)) Marshal.ReleaseComObject(manager); }
+        }
+
+        // How loud the speakers are now, from 0 to 1. Only the level, not the sound.
+        // https://learn.microsoft.com/windows/win32/api/endpointvolume/nn-endpointvolume-iaudiometerinformation
+        static double Loudness()
+        {
+            object devices = null, meter = null;
+            Native.IMMDevice device = null;
+            try
+            {
+                devices = Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")));
+                if (((Native.IMMDeviceEnumerator)devices).GetDefaultAudioEndpoint(0, 1, out device) != 0) return 0;
+                Guid id = typeof(Native.IAudioMeterInformation).GUID;
+                float peak;
+                if (device.Activate(ref id, 23, IntPtr.Zero, out meter) != 0 || ((Native.IAudioMeterInformation)meter).GetPeakValue(out peak) != 0) return 0;
+                return peak;
+            }
+            catch (Exception) { return 0; }                      // no sound card
+            finally { foreach (object o in new[] { meter, device, devices }) if (o != null && Marshal.IsComObject(o)) Marshal.ReleaseComObject(o); }
+        }
+
+        // Counts files that arrive in Downloads. Their names are not kept.
+        public static void WatchDownloads(bool on)
+        {
+            if (watcher != null) { watcher.Dispose(); watcher = null; }
+            if (!on) return;
+            IntPtr path;
+            var downloads = new Guid("374DE290-123F-4565-9164-39C4925E467B");
+            if (Native.SHGetKnownFolderPath(ref downloads, 0, IntPtr.Zero, out path) != 0) return;
+            string folder = Marshal.PtrToStringUni(path);
+            Marshal.FreeCoTaskMem(path);
+            try
+            {
+                watcher = new FileSystemWatcher(folder) { NotifyFilter = NotifyFilters.FileName };
+                watcher.Created += delegate(object s, FileSystemEventArgs e) { if (IsWhole(e.Name)) Interlocked.Increment(ref arrived); };
+                watcher.Renamed += delegate(object s, RenamedEventArgs e) { if (IsWhole(e.Name) && !IsWhole(e.OldName)) Interlocked.Increment(ref arrived); };     // a browser finished
+                watcher.EnableRaisingEvents = true;
+            }
+            catch (ArgumentException) { watcher = null; }        // no such folder
+            catch (IOException) { watcher = null; }
+        }
+
+        public static bool IsWhole(string name) { return name != null && !Regex.IsMatch(name, @"(\.(crdownload|part|partial|tmp|download|opdownload)|\A~.*|\Adesktop\.ini)\z", RegexOptions.IgnoreCase); }
+    }
+
+    // Tells what happened between two looks at the PC, and does not repeat itself.
+    public class Reactions
+    {
+        // What a character says to each. {0} is the hour or the battery's charge.
+        public static readonly Dictionary<string, string[]> Lines = new Dictionary<string, string[]>
+        {
+            { "back", new[] { "You're back! I kept your seat warm.", "Welcome back! Nothing exploded.", "There you are!" } },
+            { "busy", new[] { "Phew! Your PC is working hard.", "It's getting warm in here!", "All hands on deck, the processor is flat out." } },
+            { "crowded", new[] { "The memory is nearly full. I can barely turn around!", "It's crowded in here. Maybe close something?" } },
+            { "lowbattery", new[] { "So... tired... {0}% battery left.", "{0}% left. A charger would be lovely." } },
+            { "plugged", new[] { "Ahh, power!", "Mmm, fresh electricity." } },
+            { "unplugged", new[] { "We're on battery now. Adventure!", "Who pulled the plug?" } },
+            { "drivein", new[] { "Ooh, a drive! What's on it?", "A visitor just plugged in." } },
+            { "driveout", new[] { "Bye bye, little drive.", "And off it goes." } },
+            { "offline", new[] { "The internet is gone! Stay calm. I'm not calm.", "Hello? Internet?" } },
+            { "online", new[] { "The internet is back!", "We're connected again!" } },
+            { "music", new[] { "" } },
+            { "notice", new[] { "Something popped up! I didn't read it, promise.", "Psst. You've got a notification.", "Ooh, news! Is it for me?" } },
+            { "frozen", new[] { "Brrr! A program has frozen solid. Give it a moment.", "Something stopped responding. I didn't touch it!" } },
+            { "thawed", new[] { "Nothing is frozen any more. Phew!", "And we're moving again!" } },
+            { "download", new[] { "A parcel landed in Downloads!", "Delivery! Sign here." } },
+            { "bin", new[] { "All swept. The bin is empty.", "So tidy!" } },
+            { "hour", new[] { "Ding! It's {0} o'clock.", "Ding ding! {0} o'clock." } },
+            { "late", new[] { "It's getting late. Just saying.", "Is it bedtime yet?" } }
+        };
+
+        public const double AwayAfter = 300;                     // seconds
+
+        readonly Dictionary<string, DateTime> last = new Dictionary<string, DateTime>();
+        PcState before;
+        int busy, crowded, loud, offline, frozen;
+        bool saidOffline, saidLow, saidFrozen;
+
+        public bool Away { get { return before != null && before.Idle >= AwayAfter; } }
+
+        // The events, the most important one first.
+        public List<string> Look(PcState now)
+        {
+            var found = new List<string>();
+            PcState was = before;
+            before = now;
+            if (was == null) { saidLow = Low(now); return found; }
+
+            busy = now.Processor >= 85 ? busy + 1 : 0;
+            crowded = now.Memory >= 92 ? crowded + 1 : 0;
+            loud = now.Sound > 0.01 ? loud + 1 : 0;
+            offline = now.Online ? 0 : offline + 1;
+            frozen = now.Frozen ? frozen + 1 : 0;
+
+            if (was.Idle >= AwayAfter && now.Idle < AwayAfter) Add(found, "back", now, 1);
+            if (Low(now) && !saidLow) { saidLow = true; Add(found, "lowbattery", now, 10); }
+            if (now.PluggedIn || now.Battery > 30) saidLow = false;
+            if (offline >= 2 && !saidOffline) { saidOffline = true; Add(found, "offline", now, 5); }                     // not for a hiccup
+            if (offline == 0 && saidOffline) { saidOffline = false; Add(found, "online", now, 0); }
+            if (frozen >= 2 && !saidFrozen) saidFrozen = Add(found, "frozen", now, 5);
+            if (frozen == 0 && saidFrozen) { saidFrozen = false; Add(found, "thawed", now, 0); }
+            if (now.Notice && !was.Notice) Add(found, "notice", now, 3);
+            if (now.Battery >= 0 && now.PluggedIn != was.PluggedIn) Add(found, now.PluggedIn ? "plugged" : "unplugged", now, 2);
+            if ((now.Drives & ~was.Drives) != 0) Add(found, "drivein", now, 0.5);
+            if ((was.Drives & ~now.Drives) != 0) Add(found, "driveout", now, 0.5);
+            if (now.Downloads > was.Downloads) Add(found, "download", now, 5);
+            if (was.Bin > 0 && now.Bin == 0) Add(found, "bin", now, 5);
+            if (now.Time.Hour != was.Time.Hour && now.Time.Minute < 5) Add(found, now.Time.Hour == 23 ? "late" : "hour", now, 30);
+            if (busy >= 5) Add(found, "busy", now, 20);
+            if (crowded >= 5) Add(found, "crowded", now, 60);
+            if (loud >= 6) Add(found, "music", now, 10);
+            return found;
+        }
+
+        static bool Low(PcState s) { return s.Battery >= 0 && s.Battery <= 20 && !s.PluggedIn; }
+
+        bool Add(List<string> found, string what, PcState now, double minutes)
+        {
+            DateTime then;
+            if (last.TryGetValue(what, out then) && (now.Time - then).TotalMinutes < minutes && now.Time >= then) return false;
+            last[what] = now.Time;
+            found.Add(what);
+            return true;
+        }
+
+        public string Line(string what, Random random)
+        {
+            string[] lines = Lines[what];
+            return string.Format(CultureInfo.InvariantCulture, lines[random.Next(lines.Length)], what == "lowbattery" ? before.Battery : before.Time.Hour);
+        }
+    }
+
     // ----------------------------------------------------------- behaviour
 
     public enum Place { Air, Floor, Window, LeftWall, RightWall, Ceiling }
@@ -1100,7 +1722,19 @@ namespace DesktopShimeji
         public string Movement;
         public int Ticks;
         public double Target = double.NaN;       // x on a floor or ceiling, y on a wall
+        public Action Begin;
         public Action Then;
+    }
+
+    // Something from Stuff that stands beside a character.
+    public class Prop
+    {
+        public string Name;
+        public bool Follows;                     // moves along with the character
+        public double X, Y;                      // from the character's feet, forward and down, or else on the screen
+        public double Speed;                     // per tick, on the screen
+        public bool FacesRight;
+        public int Age;
     }
 
     // Where one character is and what it does. Knows nothing of how it is shown.
@@ -1117,6 +1751,12 @@ namespace DesktopShimeji
 
         readonly Random random;
         readonly Surroundings around;
+        public readonly List<Prop> Props = new List<Prop>();
+        public Action<string> Speak = delegate { };              // a line that belongs to a story
+        public Func<int> RaftGrows = () => 5;                    // counts one more day of work on the raft
+        public bool Away;                                        // nobody is at the PC
+        bool acting;                                             // in a scene
+        string wanted;                                           // the scene to play as soon as it can
         readonly Queue<Step> plan = new Queue<Step>();
         Step step;
         int tick;
@@ -1135,6 +1775,15 @@ namespace DesktopShimeji
             Pose = character.Movements["Falling"].At(0);
         }
 
+        // Ends what it does, with everything that belongs to it.
+        void Drop()
+        {
+            plan.Clear();
+            Props.Clear();
+            acting = false;
+            step = null;
+        }
+
         double Between(double low, double high) { return high <= low ? (low + high) / 2 : low + random.NextDouble() * (high - low); }
 
         Native.RECT Work { get { return around.ScreenAt(X, Y - 1).Work; } }
@@ -1144,8 +1793,7 @@ namespace DesktopShimeji
         public void PickUp()
         {
             Held = true;
-            plan.Clear();
-            step = null;
+            Drop();
             tick = 0;
             chase = hold = 0;
             Place = Place.Air;
@@ -1188,6 +1836,9 @@ namespace DesktopShimeji
         public bool HasMouse { get { return hold > 0; } }
         public int MouseX { get { return (int)X; } }
         public int MouseY { get { return (int)(Y - Character.HoldAt * Scale); } }
+
+        // Not in the middle of a scene.
+        public bool Ready { get { return !acting && wanted == null && !Held && !Stealing && !Listening; } }
 
         public bool Steal()
         {
@@ -1234,8 +1885,7 @@ namespace DesktopShimeji
 
         public void Fall(double vx, double vy)
         {
-            plan.Clear();
-            step = null;
+            Drop();
             Place = Place.Air;
             window = IntPtr.Zero;
             landed = null;
@@ -1354,6 +2004,7 @@ namespace DesktopShimeji
 
         public void Tick()
         {
+            foreach (Prop p in Props) { p.Age++; p.X += p.Speed; }
             if (Held) { Hang(); return; }
             if (Stealing) { Rob(); return; }
             if (Place == Place.Air) { Fly(); return; }
@@ -1365,6 +2016,8 @@ namespace DesktopShimeji
                 if (Place == Place.Air || plan.Count == 0) return;                   // it decided to jump or to fall
                 step = plan.Dequeue();
                 tick = 0;
+                if (step.Begin != null) step.Begin();
+                if (step == null || Place == Place.Air) return;                      // that can end the scene
                 if (!double.IsNaN(step.Target) && (Place == Place.Floor || Place == Place.Window || Place == Place.Ceiling)) FacesRight = step.Target > X;
             }
 
@@ -1398,12 +2051,232 @@ namespace DesktopShimeji
 
         void Go(string movement, double target, Action then = null) { plan.Enqueue(new Step { Movement = movement, Target = target, Then = then }); }
 
+        // ---- scenes. Each is a list of steps; Decide goes on when the list is empty.
+
+        public static readonly string[,] Scenes =
+        {
+            { "fish", "Go fishing" }, { "castle", "Build a sandcastle" }, { "bottle", "Find a message in a bottle" }, { "raft", "Work on the raft" }, { "campfire", "Make a campfire" },
+            { "ship", "Look for ships" }, { "exercise", "Exercise" }, { "tea", "Have some tea" }, { "rain", "Walk in the rain" }, { "dance", "Dance" }, { "nap", "Take a nap" }
+        };
+
+        // What the calendar has for today, or null.
+        public static string Season(DateTime day)
+        {
+            if (day.Month == 12 && day.Day <= 26) return "tree";
+            if ((day.Month == 12 && day.Day == 31) || (day.Month == 1 && day.Day == 1)) return "fireworks";
+            if (day.Month == 10 && day.Day == 31) return "pumpkin";
+            if (day.Month == 2 && day.Day == 14) return "hearts";
+            return null;
+        }
+
+        // Plays a scene now, or after it has come down to where that is possible.
+        public bool Perform(string scene)
+        {
+            if (Held || Stealing || Listening) return false;
+            wanted = scene;
+            if (Place != Place.Air) Drop();
+            return true;
+        }
+
+        void Act(string movement, int ticks, Action begin = null) { plan.Enqueue(new Step { Movement = movement, Ticks = ticks, Begin = begin }); }
+
+        Prop Hold(string name, double forward, double down)
+        {
+            var p = new Prop { Name = name, Follows = true, X = forward, Y = down };
+            Props.Add(p);
+            return p;
+        }
+
+        // Stands on the ground, that far in front of the character.
+        Prop Set(string name, double forward)
+        {
+            var p = new Prop { Name = name, X = X + (FacesRight ? forward : -forward) * Scale, Y = Y, FacesRight = FacesRight };
+            Props.Add(p);
+            return p;
+        }
+
+        void Swap(string name, double forward, string old)
+        {
+            Prop p = Props.Find(o => o.Name == old);
+            if (p == null) Set(name, forward);
+            else p.Name = name;
+        }
+
+        void Gone(string name) { Props.RemoveAll(p => p.Name == name); }
+
+        string OneOf(params string[] lines) { return lines[random.Next(lines.Length)]; }
+
+        // Where the screen has room in front of it for what it is going to do.
+        void FaceRoom(Native.RECT work) { FacesRight = X - work.Left < work.Right - X; }
+
+        void Stage(string scene)
+        {
+            Native.RECT work = Work;
+            bool needsFloor = scene != "nap" && scene != "dance" && scene != "fish" && !Reactions.Lines.ContainsKey(scene);
+            if (Place == Place.LeftWall || Place == Place.RightWall || Place == Place.Ceiling || (Place == Place.Window && needsFloor))
+            {
+                if (Place == Place.LeftWall) X += 1;
+                else if (Place == Place.RightWall) X -= 1;
+                else Y += Place == Place.Ceiling ? 80 * Scale : 1;
+                Fall(0, 0);
+                wanted = scene;                                                       // after the landing
+                return;
+            }
+            acting = true;
+            if (Place == Place.Floor)
+            {
+                FaceRoom(work);
+                double inside = Math.Max(work.Left + 90 * Scale, Math.Min(work.Right - 90 * Scale, X));
+                if (inside != X) Go("Walk", inside);                                  // into sight first
+            }
+            switch (scene)
+            {
+                case "fish":
+                    string rod = "rod";
+                    double reach = 74, low = 0;
+                    if (Place == Place.Window)
+                    {
+                        FacesRight = X - windowPlace.Left > windowPlace.Right - X;     // over the nearest edge
+                        Go("Walk", FacesRight ? windowPlace.Right - 40 * Scale : windowPlace.Left + 40 * Scale);
+                        rod = "rodlong";
+                        low = 64;
+                    }
+                    Act("Fish", random.Next(150, 300), delegate { if (rod == "rod") Set("pond", 100); Hold(rod, reach, low); });
+                    Act("Tug", 50);
+                    string caught = OneOf("boot", "fishy", "duck");
+                    Act("Cheer", 70, delegate
+                    {
+                        Gone(rod);
+                        Hold(caught, 44, -36);
+                        Speak(caught == "boot" ? OneOf("A boot. Size 42. Again.", "Who keeps losing boots in there?") : caught == "duck" ? "It squeaks! I'm keeping it." : OneOf("Got one! ...I'll put it back.", "This big! You saw it!"));
+                    });
+                    break;
+                case "castle":
+                    Act("Build", 70);
+                    Act("Build", 70, () => Set("castle1", 62));
+                    Act("Build", 70, () => Swap("castle2", 62, "castle1"));
+                    Act("Cheer", 40, () => Swap("castle3", 62, "castle2"));
+                    Act("Sit", 60);
+                    if (random.Next(2) == 0)
+                    {
+                        Act("Scare", 40, delegate { Prop p = Set("wave", 230); p.Speed = (FacesRight ? -4.5 : 4.5) * Scale; p.FacesRight = !FacesRight; });
+                        Act("Scare", 26, () => Gone("castle3"));
+                        Act("Sad", 90, delegate { Gone("wave"); Speak(OneOf("The sea has no respect for architecture.", "That was three bedrooms!")); });
+                    }
+                    else
+                    {
+                        Act("Spy", 50, delegate { Prop p = Set("crab", 250); p.Speed = (FacesRight ? -2 : 2) * Scale; });
+                        Act("Stand", 45);
+                        Act("Wave", 70, delegate { Props.FindAll(p => p.Name == "crab").ForEach(p => p.Speed = 0); Speak(OneOf("A tenant! The rent is one pebble.", "Welcome home, crab.")); });
+                    }
+                    break;
+                case "bottle":
+                    Act("Spy", 90, delegate { Prop p = Set("bottle", 230); p.Speed = (FacesRight ? -2 : 2) * Scale; });
+                    Act("Build", 24, () => Props.ForEach(p => p.Speed = 0));
+                    Act("Read", 150, delegate
+                    {
+                        Hold("paper", 40, 0);
+                        Speak("It says: \"" + OneOf("Send snacks.", "You have won a free bottle.", "Please return this bottle.", "Wrong island, sorry.", "Turn over.", "Drink more water. Not this water.") + "\"");
+                    });
+                    break;
+                case "raft":
+                    int stage = Math.Max(1, Math.Min(5, RaftGrows()));
+                    Act("Build", 110, delegate { if (stage > 1) Set("raft" + (stage - 1), 104); });
+                    Act("Cheer", 60, delegate
+                    {
+                        Gone("raft" + (stage - 1));
+                        Set("raft" + stage, 104);
+                        Speak(stage == 1 ? "Day one. I have a log." : stage == 2 ? "Two logs. Practically a yacht." : stage == 3 ? "Rope! It holds together now." : stage == 4 ? "A mast. Or a flagpole. We'll see." : "She's ready. Goodbye, desktop!");
+                    });
+                    if (stage < 5) { Act("Sit", 80); break; }
+                    double shore = X, far = FacesRight ? Math.Min(work.Right - 30 * Scale, X + 700 * Scale) : Math.Max(work.Left + 30 * Scale, X - 700 * Scale);
+                    Act("Sit", 10, delegate { Props.Clear(); Hold("raft5", 0, 6); });
+                    Go("Sail", far);
+                    Act("Sit", 70, () => Speak(OneOf("I forgot my toothbrush.", "It's just more desktop out here.", "I miss my taskbar.")));
+                    Go("Sail", shore);
+                    Act("Sad", 60, delegate { Props.Clear(); Speak("I'll build a better one."); });
+                    break;
+                case "campfire":
+                    Act("Build", 60);
+                    Act("Fish", random.Next(250, 400), delegate { Set("fire", 84); Hold("stick", 70, 0); });
+                    Act("Sip", 60, delegate { Gone("stick"); Speak(OneOf("Perfectly burnt.", "Don't tell the fan.", "Cosy.")); });
+                    break;
+                case "ship":
+                    Act("Spy", 70, () => Hold("spyglass", 40, 7));
+                    Act("Wave", 170, delegate
+                    {
+                        Props.Clear();
+                        Prop p = Set("ship", 0);
+                        bool right = random.Next(2) == 0;
+                        p.X = right ? Math.Max(work.Left, X - 420 * Scale) : Math.Min(work.Right, X + 420 * Scale);
+                        p.Speed = (right ? 5 : -5) * Scale;
+                        Speak("Over here! OVER HERE!");
+                    });
+                    Act("Sad", 90, delegate { Props.Clear(); Speak(OneOf("They waved back. That's something.", "Next time I'll bring a bigger flag.")); });
+                    break;
+                case "exercise":
+                    Act("PushUp", 160);
+                    double there = FacesRight ? Math.Min(work.Right - 70 * Scale, X + 420 * Scale) : Math.Max(work.Left + 70 * Scale, X - 420 * Scale), back = X;
+                    Go("Run", there);
+                    Go("Run", back);
+                    Act("Sweat", 90, delegate { Hold("sweat", 0, 0); Speak(OneOf("Eight! That's nearly ten.", "I feel stronger already. No, wait. Tired.")); });
+                    break;
+                case "tea": Act("Sip", random.Next(180, 300), () => Hold("mug", 36, -2)); break;
+                case "rain":
+                    Action shelter = delegate { if (Props.Count == 0) { Hold("rain", 0, -92); Hold("umbrella", 26, -18); } };
+                    Act("Stand", 50, shelter);
+                    Go("Walk", Between(work.Left + 100 * Scale, work.Right - 100 * Scale));
+                    Act("Stand", 40, () => Speak(OneOf("Of course. Indoors, too.", "Who opened a cloud?")));
+                    break;
+                case "dance": Act("Dance", random.Next(140, 260), () => Hold("notes", 0, -20)); break;
+                case "nap": Act("Yawn", 40); Act("Sleep", Away ? 1500 : random.Next(300, 600), () => Hold("zzz", -20, -14)); break;
+                case "tree": Act("Build", 60); Act("Cheer", 120, delegate { Set("tree", 80); Speak(OneOf("Happy holidays!", "I hung every ball myself.")); }); Act("Sit", 120); break;
+                case "fireworks": Act("Cheer", 170, delegate { Set("fireworks", 90); Set("fireworks", -90).Age = 14; Speak("Happy New Year!"); }); break;
+                case "pumpkin": Act("Build", 60); Act("Scare", 90, delegate { Set("pumpkin", 74); Speak("Boo! Did I scare you? I scared me."); }); Act("Sit", 80); break;
+                case "hearts": Act("Dance", 150, delegate { Hold("hearts", 0, -30); Speak("You are my favourite user."); }); break;
+
+                // ---- something happened on the PC. The words come from Reactions.
+                case "music": Act("Dance", 300, () => Hold("notes", 0, -20)); break;
+                case "back": Act("Wave", 80); break;
+                case "busy": Act("Sweat", 200, delegate { Set("fan", 84); Hold("sweat", 0, 0); }); break;
+                case "crowded": Act("Scare", 90); break;
+                case "lowbattery": Act("Yawn", 40, () => Set("battery", 70)); Act("Sad", 120); break;
+                case "plugged": Act("Cheer", 90, () => Set("plug", 78)); break;
+                case "unplugged": Act("Spy", 90); break;
+                case "drivein": Act("Spy", 20, () => Set("drive", 74)); Act("Cheer", 70); break;
+                case "driveout": Act("Wave", 80); break;
+                case "offline": Act("Scare", 70, () => Set("cable", 86)); Act("Sad", 100); break;
+                case "online": Act("Cheer", 80); break;
+                case "download":
+                    Act("Spy", 26, delegate { Set("parcel", 80); });
+                    Act("Cheer", 90);
+                    break;
+                case "bin": Act("Build", 90, () => Hold("broom", 44, 0)); Act("Cheer", 40, Props.Clear); break;
+                case "notice": Act("Spy", 30, () => Set("bell", 76)); Act("Wave", 80); break;
+                case "frozen": Act("Scare", 60, () => Set("ice", 86)); Act("Spy", 110); break;
+                case "thawed": Act("Cheer", 80); break;
+                case "hour": Act("Ring", 70, () => Hold("ding", 0, -10)); break;
+                case "late": Act("Yawn", 100); break;
+            }
+        }
+
         void Decide()
         {
             Native.RECT work = Work;
             double edge = 64 * Scale, luck = random.NextDouble();
+            Props.Clear();
+            acting = false;
+            if (!Listening && Away && wanted == null) wanted = "nap";
+            if (!Listening && wanted != null)
+            {
+                string scene = wanted;
+                wanted = null;
+                Stage(scene);
+                return;
+            }
             if (Listening)
             {
+                wanted = null;
                 string still = Place == Place.Floor ? "Sit" : Place == Place.Window ? "SitWithLegsDown" : Place == Place.Ceiling ? "GrabCeiling" : "GrabWall";
                 Do(still, 50, 50);
                 return;
@@ -1453,8 +2326,11 @@ namespace DesktopShimeji
 
         void Rest()
         {
-            switch (random.Next(5))
+            switch (random.Next(8))
             {
+                case 5: Do("Yawn", 60, 60); Do("Sprawl", 100, 250); break;
+                case 6: Do("Wave", 60, 100); break;
+                case 7: Do("Cheer", 24, 48); Do("Stand", 40, 100); break;
                 case 0: Do("Stand", 100, 300); break;
                 case 1: Do("Sit", 200, 500); break;
                 case 2: Do("Sit", 40, 80); Do("SitAndSpinHeadAction", 40, 40); Do("Sit", 40, 120); break;
@@ -1499,8 +2375,7 @@ namespace DesktopShimeji
         public void Attend()
         {
             if (Held || Stealing || Place == Place.Air) return;
-            plan.Clear();
-            step = null;
+            Drop();
         }
 
         // A little show, of its own accord.
@@ -1538,8 +2413,7 @@ namespace DesktopShimeji
                 Fall(0, 0);
                 return;
             }
-            plan.Clear();
-            step = null;
+            Drop();
             Native.RECT work = Work;
             Go("Run", Math.Max(work.Left + 20, Math.Min(work.Right - 20, target)));
             Do("SitAndLookUp", 100, 200);
@@ -1547,6 +2421,51 @@ namespace DesktopShimeji
     }
 
     // ------------------------------------------------------- on the desktop
+
+    // Shows one prop. Clicks go through it.
+    public class PropWindow : Window
+    {
+        readonly Image image = new Image { Stretch = Stretch.Fill, RenderTransformOrigin = new Point(0.5, 0.5) };
+        readonly double dpi;
+        IntPtr handle;
+
+        public PropWindow(double dpi)
+        {
+            this.dpi = dpi;
+            Title = "Prop";
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = null;
+            ResizeMode = ResizeMode.NoResize;
+            ShowInTaskbar = false;
+            ShowActivated = false;
+            IsHitTestVisible = false;
+            Topmost = true;
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Left = Top = -10000;
+            Width = Height = 128;
+            Content = image;
+            SourceInitialized += delegate
+            {
+                const int ClickThrough = 0x20, ToolWindow = 0x80, NoActivate = 0x08000000;
+                handle = new WindowInteropHelper(this).Handle;
+                Native.SetWindowLong(handle, -20, Native.GetWindowLong(handle, -20) | ClickThrough | ToolWindow | NoActivate);
+            };
+        }
+
+        public void Show(Prop p, Mind mind)
+        {
+            image.Source = Stuff.Image(p.Name, p.Age);
+            double size = 128 * mind.Scale / dpi;
+            if (Width != size) Width = Height = size;
+            bool right = p.Follows ? mind.FacesRight : p.FacesRight, flipped = image.RenderTransform is ScaleTransform;
+            if (flipped != right) image.RenderTransform = right ? (Transform)new ScaleTransform(-1, 1) : Transform.Identity;
+            double x = p.Follows ? mind.X + (mind.FacesRight ? p.X : -p.X) * mind.Scale : p.X, y = p.Follows ? mind.Y + p.Y * mind.Scale : p.Y;
+            if (!IsVisible) Show();
+            const uint NoSize = 1, NoOrder = 4, NoActivate = 0x10;
+            Native.SetWindowPos(handle, IntPtr.Zero, (int)Math.Round(x - 64 * mind.Scale), (int)Math.Round(y - 128 * mind.Scale), 0, 0, NoSize | NoOrder | NoActivate);
+        }
+    }
 
     // The small window that shows one character. Only the drawn parts can be clicked.
     public class CharacterWindow : Window
@@ -1560,6 +2479,7 @@ namespace DesktopShimeji
         double throwX, throwY, grabX, grabY;
         bool pressed;                                                                 // held down, but not moved yet
         public readonly Bubble Bubble;
+        readonly List<PropWindow> props = new List<PropWindow>();                     // reused from scene to scene
         public Native.RECT Box;                                                       // where the picture is on the screen
 
         public CharacterWindow(Desktop desktop, Mind mind, double dpi)
@@ -1568,7 +2488,13 @@ namespace DesktopShimeji
             this.dpi = dpi;
             Mind = mind;
             Bubble = new Bubble(desktop, this, dpi);
-            Closed += delegate { Bubble.Close(); };
+            mind.Speak = line => Bubble.Say(line, false);
+            Closed += delegate
+            {
+                Bubble.Close();
+                props.ForEach(p => p.Close());
+            };
+            IsVisibleChanged += delegate { if (!IsVisible) props.ForEach(p => p.Hide()); };
             Title = mind.Character.Name;
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
@@ -1646,6 +2572,10 @@ namespace DesktopShimeji
             }
             Mind.Tick();
             Show(Mind.Pose);
+            while (props.Count < Mind.Props.Count) props.Add(new PropWindow(dpi));
+            for (int i = 0; i < props.Count; i++)
+                if (i < Mind.Props.Count) props[i].Show(Mind.Props[i], Mind);
+                else if (props[i].IsVisible) props[i].Hide();
             Bubble.Follow();
         }
 
@@ -1733,7 +2663,7 @@ namespace DesktopShimeji
         TextBox box;
         DateTime until = DateTime.MaxValue;                      // when a line of its own goes away
         string said;                                             // that line, to refer to in a talk
-        bool talking, waiting, closed;
+        bool talking, waiting, closed, saidPrivately;
         IntPtr handle;
 
         public bool Talking { get { return talking; } }
@@ -1773,7 +2703,8 @@ namespace DesktopShimeji
 
         // ---- a line of its own
 
-        public void Say(string text)
+        // A private line tells something about the PC. It is shown, but never becomes part of what the AI gets.
+        public void Say(string text, bool isPrivate)
         {
             if (talking) return;
             content.Children.Clear();
@@ -1781,6 +2712,7 @@ namespace DesktopShimeji
             content.Children.Add(Look.Text("Click to answer", 10.5, Look.Faded));
             Cursor = Cursors.Hand;
             said = text;
+            saidPrivately = isPrivate;
             until = DateTime.Now.AddSeconds(12);
             Show();
             Follow();
@@ -1808,7 +2740,7 @@ namespace DesktopShimeji
                 if (text != null && text.Length > 300) text = null;
             }
             owner.Mind.Attend();
-            Say(text ?? builtIn);
+            Say(text ?? builtIn, false);
         }
 
         // ---- a talk
@@ -1936,7 +2868,7 @@ namespace DesktopShimeji
                 (about == "" ? "You are cheerful, curious and a little playful." : "This is how the user describes you: " + about) +
                 " Your words appear in a small speech bubble, so answer in one to three short sentences of plain text without Markdown, in the user's language." +
                 " You cannot see the screen or do anything on the PC; say so if you are asked to." +
-                (said == null ? "" : " You started this talk by saying: \"" + said + "\"");
+                (said == null || saidPrivately ? "" : " You started this talk by saying: \"" + said + "\"");
         }
 
         // ---- place
@@ -2121,6 +3053,17 @@ namespace DesktopShimeji
             checkIns.SelectedIndex = Array.IndexOf(often, settings.CheckIns);
             checkIns.SelectionChanged += delegate { desktop.SetCheckIns(often[checkIns.SelectedIndex]); };
             life.Children.Add(checkIns);
+            Label(life, "Play little stories");
+            var stories = new ComboBox { FontSize = 13 };
+            AutomationProperties.SetName(stories, "Play little stories");
+            foreach (string text in new[] { "Never", "Now and then (every 4 to 10 minutes)", "Often (every 1 to 3 minutes)" }) stories.Items.Add(text);
+            stories.SelectedIndex = Array.IndexOf(often, settings.Stories);
+            stories.SelectionChanged += delegate { desktop.SetStories(often[stories.SelectedIndex]); };
+            life.Children.Add(stories);
+            var react = new CheckBox { Content = "React to what happens on this PC", IsChecked = settings.React, FontSize = 13, Margin = new Thickness(0, 10, 0, 0) };
+            react.Click += delegate { desktop.SetReact(react.IsChecked == true); };
+            life.Children.Add(react);
+            life.Children.Add(new TextBlock { Text = "Such as a low battery, music, a USB drive, a notification or a program that stopped responding. It does not read notifications. This stays on the PC and is never sent to the AI.", FontSize = 11, Foreground = Look.Faded, Margin = new Thickness(0, 3, 0, 0), TextWrapping = TextWrapping.Wrap });
             var remarks = new CheckBox { Content = "Let the linked AI make some of these remarks", IsChecked = settings.AiRemarks, FontSize = 13, Margin = new Thickness(0, 8, 0, 0) };
             var limit = new ComboBox { FontSize = 12, MinWidth = 60, IsEnabled = settings.AiRemarks };
             AutomationProperties.SetName(limit, "Most AI remarks a day");
@@ -2229,7 +3172,11 @@ namespace DesktopShimeji
         int tick;
         bool importing;
         CharactersWindow window;
-        DateTime nextCheckIn, nextTheft;
+        DateTime nextCheckIn, nextTheft, nextStory, nextLook;
+        readonly Reactions reactions = new Reactions();
+        readonly Queue<KeyValuePair<string, DateTime>> happened = new Queue<KeyValuePair<string, DateTime>>();
+        bool looking;
+        string lastStory;
         Native.POINT put;                                                              // where the mouse was last put by a thief
         bool wasPut;
         DateTime tookMouse;
@@ -2251,6 +3198,8 @@ namespace DesktopShimeji
             Remember();
             PlanCheckIn();
             PlanTheft();
+            PlanStory();
+            PcState.WatchDownloads(settings.React);
             timer.Tick += delegate { Tick(); };
             timer.Start();
         }
@@ -2260,6 +3209,46 @@ namespace DesktopShimeji
         void PlanCheckIn() { nextCheckIn = settings.CheckIns == "off" ? DateTime.MaxValue : DateTime.Now.AddMinutes(settings.CheckIns == "often" ? 1 + 3 * random.NextDouble() : 5 + 10 * random.NextDouble()); }
 
         void PlanTheft() { nextTheft = settings.Naughty ? DateTime.Now.AddMinutes(2 + 6 * random.NextDouble()) : DateTime.MaxValue; }
+
+        void PlanStory() { nextStory = settings.Stories == "off" ? DateTime.MaxValue : DateTime.Now.AddMinutes(settings.Stories == "often" ? 1 + 2 * random.NextDouble() : 4 + 6 * random.NextDouble()); }
+
+        public void SetStories(string how) { settings.Stories = how; settings.Save(); PlanStory(); }
+
+        public void SetReact(bool on)
+        {
+            settings.React = on;
+            settings.Save();
+            PcState.WatchDownloads(on);
+            happened.Clear();
+            if (!on) Characters.ForEach(c => c.Mind.Away = false);
+        }
+
+        // Looks at the PC every three seconds, outside this thread because some of it can be slow.
+        async void LookAround()
+        {
+            if (!settings.React || looking || DateTime.Now < nextLook) return;
+            looking = true;
+            PcState state = await Task.Run(() => PcState.Take());
+            looking = false;
+            nextLook = DateTime.Now.AddSeconds(3);
+            if (!settings.React) return;
+            bool wasAway = reactions.Away;
+            List<string> news = reactions.Look(state);
+            if (!reactions.Away) foreach (string what in news) if (happened.Count < 3) happened.Enqueue(new KeyValuePair<string, DateTime>(what, DateTime.Now));
+            foreach (CharacterWindow c in Characters)
+            {
+                c.Mind.Away = reactions.Away;
+                if (wasAway && !reactions.Away) c.Mind.Attend();                       // wakes up
+            }
+        }
+
+        void PlayStory(CharacterWindow one)
+        {
+            string season = Mind.Season(DateTime.Today), story;
+            int count = Mind.Scenes.GetLength(0);
+            do story = season != null && random.Next(4) == 0 ? season : Mind.Scenes[random.Next(count), 0]; while (story == lastStory);
+            if (one.Mind.Perform(story)) lastStory = story;
+        }
 
         public void SetCheckIns(string how) { settings.CheckIns = how; settings.Save(); PlanCheckIn(); }
 
@@ -2280,13 +3269,29 @@ namespace DesktopShimeji
             List<CharacterWindow> free = Characters.Where(c => c.Visibility == Visibility.Visible && !c.Bubble.Talking && !c.Mind.Held && (c.ContextMenu == null || !c.ContextMenu.IsOpen)).ToList();
             if (free.Count == 0) return;
             CharacterWindow one = free[random.Next(free.Count)];
+            while (happened.Count > 0 && (DateTime.Now - happened.Peek().Value).TotalSeconds > 40) happened.Dequeue();      // old news
+            if (happened.Count > 0)
+            {
+                if (!one.Mind.Ready) return;                                           // after what it is doing now
+                string what = happened.Dequeue().Key, line = reactions.Line(what, random);
+                if (one.Mind.Perform(what) && line != "") one.Bubble.Say(line, true);
+                return;
+            }
+            if (reactions.Away && settings.React) return;                              // nobody is there to see it, or to pay for it
             if (DateTime.Now >= nextTheft)
             {
                 // Not while someone is talking, dragging something, or choosing in our own window.
                 if (free.Count == Characters.Count && !Resisted && (window == null || !window.IsActive) && one.Mind.Steal()) { wasPut = false; PlanTheft(); }
                 return;
             }
-            if (DateTime.Now < nextCheckIn) return;
+            if (DateTime.Now >= nextStory)
+            {
+                if (!one.Mind.Ready) return;
+                PlanStory();
+                PlayStory(one);
+                return;
+            }
+            if (DateTime.Now < nextCheckIn || !one.Mind.Ready) return;
             PlanCheckIn();
             if (random.Next(3) > 0) one.Bubble.Remark(Lines[random.Next(Lines.Length)]);
             if (random.Next(2) == 0) one.Mind.Play();
@@ -2345,6 +3350,7 @@ namespace DesktopShimeji
                     }
                     c.Visibility = wanted;
                 }
+                LookAround();
                 ActUp();
             }
             foreach (CharacterWindow c in Characters.ToList())
@@ -2368,6 +3374,13 @@ namespace DesktopShimeji
             Native.RECT work = Around.Screens.Count > 0 ? Around.ScreenAt(0, 0).Work : new Native.RECT { Right = 800, Bottom = 600 };
             mind.X = work.Left + (0.15 + 0.7 * random.NextDouble()) * (work.Right - work.Left);       // it drops in from the top
             mind.Y = work.Top + 1;
+            mind.RaftGrows = delegate
+            {
+                int stage = Math.Min(5, settings.Raft + 1);
+                settings.Raft = stage % 5;                                             // after the voyage it starts over
+                settings.Save();
+                return stage;
+            };
             var window = new CharacterWindow(this, mind, dpi);
             Characters.Add(window);
             window.Show();
@@ -2475,6 +3488,15 @@ namespace DesktopShimeji
             menu.Items.Add(Item("Characters and AI...", () => ShowCharacters(c.Mind.Character.Name)));
             menu.Items.Add(add);
             menu.Items.Add(new Separator());
+            MenuItem act = Item("Do something", null);
+            for (int i = 0; i < Mind.Scenes.GetLength(0); i++)
+            {
+                string scene = Mind.Scenes[i, 0];
+                act.Items.Add(Item(Mind.Scenes[i, 1], () => c.Mind.Perform(scene)));
+            }
+            string season = Mind.Season(DateTime.Today);
+            if (season != null) act.Items.Add(Item("Celebrate", () => c.Mind.Perform(season)));
+            menu.Items.Add(act);
             menu.Items.Add(Item("Call them to the mouse", () => Characters.ForEach(o => o.Mind.Call())));
             MenuItem size = Item("Size", null);
             foreach (double each in new[] { 0.5, 0.75, 1, 1.5, 2 })
@@ -2548,6 +3570,46 @@ namespace DesktopShimeji
         [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr window);
         [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr window, IntPtr dc);
         [DllImport("gdi32.dll")] static extern int GetDeviceCaps(IntPtr dc, int index);
+
+        [StructLayout(LayoutKind.Sequential)] public struct LASTINPUTINFO { public int cbSize; public uint dwTime; }
+        [StructLayout(LayoutKind.Sequential)] public struct POWERSTATUS { public byte ACLineStatus, BatteryFlag, BatteryLifePercent, SystemStatusFlag; public int BatteryLifeTime, BatteryFullLifeTime; }
+        [StructLayout(LayoutKind.Sequential)] public struct BININFO { public int cbSize; public long Size, Items; }
+        [StructLayout(LayoutKind.Sequential)]
+        public struct MEMORYSTATUSEX
+        {
+            public uint dwLength, dwMemoryLoad;
+            public ulong ullTotalPhys, ullAvailPhys, ullTotalPageFile, ullAvailPageFile, ullTotalVirtual, ullAvailVirtual, ullAvailExtendedVirtual;
+        }
+
+        [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr w);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string name, string title);
+        [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
+        [DllImport("kernel32.dll")] public static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+        [DllImport("kernel32.dll")] public static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX status);
+        [DllImport("kernel32.dll")] public static extern bool GetSystemPowerStatus(out POWERSTATUS status);
+        [DllImport("kernel32.dll")] public static extern uint GetLogicalDrives();
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern uint GetDriveType(string root);
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern int SHQueryRecycleBin(string root, ref BININFO info);
+        [DllImport("shell32.dll")] public static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, out IntPtr path);
+
+        [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        public interface IMMDeviceEnumerator
+        {
+            [PreserveSig] int EnumAudioEndpoints(int flow, int state, out IntPtr devices);
+            [PreserveSig] int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice device);
+        }
+
+        [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        public interface IMMDevice
+        {
+            [PreserveSig] int Activate(ref Guid id, int context, IntPtr parameters, [MarshalAs(UnmanagedType.IUnknown)] out object found);
+        }
+
+        [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        public interface IAudioMeterInformation
+        {
+            [PreserveSig] int GetPeakValue(out float peak);
+        }
 
         public static int SystemDpi()
         {

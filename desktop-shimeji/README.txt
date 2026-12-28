@@ -12,7 +12,7 @@ rights are needed.
 USE
 Click:        talk.
 Drag:         pick it up. Let go while moving to throw it.
-Right-click:  characters and AI, size, walk on windows, naughty mode, close.
+Right-click:  characters and AI, do something, size, walk on windows, naughty mode, close.
 They hide while a program fills the whole screen.
 
 LOADING A SHIMEJI
@@ -35,6 +35,21 @@ Ollama:  runs on this PC, without a key or cost.
 Keys are kept in Windows Credential Manager, never in a file.
 What is sent: the character's name, what you wrote about it, and the last 20
 lines of the talk, only to the provider you chose. The talk is not saved here.
+
+STORIES
+Every 4 to 10 minutes one of them plays a small scene, such as fishing, a
+sandcastle or a message in a bottle. The raft grows a little each time, until it
+sails. Right-click, Do something, to pick one. Some days of the year have their
+own scene. Characters from packs play them with their standard pictures.
+
+REACTIONS TO THE PC
+They react to: a notification, a program that stopped responding, a low battery,
+the charger, a USB drive, the internet going or coming back, a busy processor,
+full memory, music, a new file in Downloads, an emptied recycle bin, the full
+hour, and you coming back. They sleep while you are away.
+They do not read the notification or the file's name, and they never close or
+change a program. These lines are built in, stay on this PC and are never sent
+to the AI. Both can be switched off under Characters.
 
 BY THEMSELVES
 Now and then they say or do something. These lines are built in and free.
